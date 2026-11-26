@@ -1,0 +1,655 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { ArrowRight, RotateCcw, Sparkles } from 'lucide-react';
+import type {
+  CardSuit,
+  PistiClientState,
+  PlayingCard,
+} from '../../shared/pisti';
+import { sound } from '../../game/sound';
+
+interface PistiBoardProps {
+  state: PistiClientState;
+  practiceMode: boolean;
+  seatNames: (string | null)[];
+  onAction: (action: Record<string, unknown>) => void;
+  onRematch: () => void;
+}
+
+const SUIT_SYMBOL: Record<CardSuit, string> = {
+  spades: '♠',
+  hearts: '♥',
+  diamonds: '♦',
+  clubs: '♣',
+};
+
+const IS_RED_SUIT: Record<CardSuit, boolean> = {
+  spades: false,
+  clubs: false,
+  hearts: true,
+  diamonds: true,
+};
+
+function cardRotation(id: string): number {
+  let hash = 0;
+  for (let i = 0; i < id.length; i++) {
+    hash = (hash * 31 + id.charCodeAt(i)) % 13;
+  }
+  return hash - 6; // -6deg to +6deg subtle natural tilt
+}
+
+function MiniCardIcon({
+  rank,
+  suit,
+}: {
+  rank: string;
+  suit?: CardSuit;
+}) {
+  const red = suit ? IS_RED_SUIT[suit] : false;
+  const sym = suit ? SUIT_SYMBOL[suit] : '';
+  return (
+    <span
+      className={`inline-flex items-center justify-center gap-0.5 px-1.5 h-6 min-w-[24px] rounded border border-[#d6c3a3] bg-gradient-to-b from-[#fffdf8] to-[#ede0c7] font-mono-num text-[11px] font-extrabold leading-none shadow-xs align-middle ${
+        red ? 'text-[#c41e3a]' : 'text-[#1c1917]'
+      }`}
+    >
+      <span>{rank}</span>
+      {sym && <span className="text-[11px]">{sym}</span>}
+    </span>
+  );
+}
+
+function CardBack({ compact = false }: { compact?: boolean }) {
+  return (
+    <div
+      className={`relative rounded-xl border border-amber-200/40 bg-gradient-to-br from-[#7c1d24] via-[#5c1219] to-[#3f0c11] shadow-md select-none overflow-hidden ${
+        compact ? 'w-9 h-13 rounded-md' : 'w-[74px] h-[106px] sm:w-[88px] sm:h-[126px]'
+      }`}
+    >
+      <div
+        className={`absolute inset-1 rounded-lg border border-amber-300/35 flex items-center justify-center ${
+          compact ? 'inset-0.5 rounded-sm' : ''
+        }`}
+      >
+        <div
+          className={`border border-amber-300/25 rotate-45 ${
+            compact ? 'w-3 h-3' : 'w-8 h-8 sm:w-9 sm:h-9'
+          }`}
+        />
+      </div>
+    </div>
+  );
+}
+
+function CardFace({
+  card,
+  interactive,
+  disabled,
+  onClick,
+  size = 'md',
+}: {
+  card: PlayingCard;
+  interactive?: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+  size?: 'md' | 'lg';
+}) {
+  const red = IS_RED_SUIT[card.suit];
+  const sym = SUIT_SYMBOL[card.suit];
+  const colorClass = red ? 'text-[#c41e3a]' : 'text-[#1c1917]';
+
+  const sizeClass =
+    size === 'lg'
+      ? 'w-[74px] h-[108px] sm:w-[88px] sm:h-[128px] p-1.5 sm:p-2'
+      : 'w-[70px] h-[100px] sm:w-[84px] sm:h-[120px] p-1.5 sm:p-2';
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled || !interactive}
+      className={`relative flex flex-col justify-between rounded-xl border border-[#d6c3a3] bg-gradient-to-b from-[#fffdf8] via-[#faf4e8] to-[#eee0c6] shadow-lg select-none transition-transform duration-150 ${sizeClass} ${
+        interactive && !disabled
+          ? 'cursor-pointer hover:-translate-y-3 hover:shadow-2xl hover:border-amber-400 active:translate-y-0'
+          : 'cursor-default'
+      }`}
+    >
+      {/* Top-left rank & suit */}
+      <div className={`flex flex-col items-center leading-none self-start ${colorClass}`}>
+        <span className="font-mono-num font-bold text-sm sm:text-base">{card.rank}</span>
+        <span className="text-xs sm:text-sm -mt-0.5">{sym}</span>
+      </div>
+
+      {/* Center suit pip */}
+      <div
+        className={`absolute inset-0 flex items-center justify-center pointer-events-none ${colorClass}`}
+      >
+        <span
+          className={
+            card.rank === 'J' || card.rank === 'Q' || card.rank === 'K' || card.rank === 'A'
+              ? 'text-3xl sm:text-4xl font-bold drop-shadow-xs'
+              : 'text-2xl sm:text-3xl opacity-90'
+          }
+        >
+          {sym}
+        </span>
+      </div>
+
+      {/* Bottom-right mirrored rank & suit */}
+      <div
+        className={`flex flex-col items-center leading-none self-end rotate-180 ${colorClass}`}
+      >
+        <span className="font-mono-num font-bold text-sm sm:text-base">{card.rank}</span>
+        <span className="text-xs sm:text-sm -mt-0.5">{sym}</span>
+      </div>
+    </button>
+  );
+}
+
+export function PistiBoard({
+  state,
+  practiceMode,
+  seatNames,
+  onAction,
+  onRematch,
+}: PistiBoardProps) {
+  const lastSoundSeqRef = useRef<number>(state.lastEvent?.seq ?? 0);
+  const [pistiBanner, setPistiBanner] = useState<{ label: string; key: number } | null>(null);
+
+  const isMyTurn =
+    state.phase === 'playing' &&
+    (practiceMode || (state.mySeat !== null && state.mySeat === state.turnSeat));
+
+  // Audio & Pişti celebration trigger on new events
+  useEffect(() => {
+    const ev = state.lastEvent;
+    if (!ev || ev.seq <= lastSoundSeqRef.current) return;
+    lastSoundSeqRef.current = ev.seq;
+
+    if (ev.type === 'pisti' || ev.type === 'j_pisti') {
+      sound.playVictory();
+      setPistiBanner({
+        label: ev.type === 'j_pisti' ? 'VALE PİŞTİ! +20' : 'PİŞTİ! +10',
+        key: ev.seq,
+      });
+    } else if (ev.type === 'capture') {
+      sound.playTurnChime();
+    } else if (ev.type === 'play') {
+      sound.playTileClink();
+    }
+  }, [state.lastEvent]);
+
+  // Dedicated auto-dismiss timer so subsequent moves never cancel clearing the banner
+  useEffect(() => {
+    if (!pistiBanner) return;
+    const timer = window.setTimeout(() => setPistiBanner(null), 1600);
+    return () => window.clearTimeout(timer);
+  }, [pistiBanner]);
+
+  const seatLabel = (s: number) =>
+    practiceMode ? `${s + 1}. Oyuncu (Pratik)` : seatNames[s] ?? `Koltuk ${s + 1}`;
+
+  // Order opponents cleanly for top strip (excluding mySeat)
+  const opponentSeats = useMemo(() => {
+    if (state.mySeat === null) return state.activeSeats;
+    const idx = state.activeSeats.indexOf(state.mySeat);
+    if (idx === -1) return state.activeSeats;
+    const ordered: number[] = [];
+    for (let offset = 1; offset < state.activeSeats.length; offset++) {
+      ordered.push(state.activeSeats[(idx + offset) % state.activeSeats.length]);
+    }
+    return ordered;
+  }, [state.activeSeats, state.mySeat]);
+
+  const handlePlayCard = (cardId: string) => {
+    if (!isMyTurn) return;
+    onAction({ kind: 'play', cardId });
+  };
+
+  const handleNextRound = () => {
+    sound.playTurnChime();
+    onAction({ kind: 'next_round' });
+  };
+
+  // Up to last 3 visible center cards to create an authentic layered stack
+  const visibleStack = state.centerVisibleCards.slice(-3);
+  const shownHiddenBacks = Math.min(state.hiddenCenterCount, 3);
+
+  return (
+    <div className="flex flex-col justify-between gap-2.5 w-full h-full max-w-4xl mx-auto px-2 py-1">
+      {/* Top Score & Match Progress Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#18110c]/95 border border-amber-200/12 text-xs">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {state.teamScores ? (
+            <>
+              <span className="text-amber-200 font-semibold font-mono-num">
+                Takım 1 ({seatLabel(state.activeSeats[0])} &amp; {seatLabel(state.activeSeats[2])}):{' '}
+                <strong className="text-amber-300">{state.teamScores[0]}</strong>
+              </span>
+              <span className="text-amber-200/30">·</span>
+              <span className="text-amber-200 font-semibold font-mono-num">
+                Takım 2 ({seatLabel(state.activeSeats[1])} &amp; {seatLabel(state.activeSeats[3])}):{' '}
+                <strong className="text-amber-300">{state.teamScores[1]}</strong>
+              </span>
+            </>
+          ) : (
+            state.activeSeats.map((s) => {
+              const isTurn = state.phase === 'playing' && state.turnSeat === s;
+              const pistiCnt = state.pistiCounts[s] ?? 0;
+              return (
+                <div
+                  key={s}
+                  className={`flex items-center gap-1.5 ${
+                    isTurn ? 'text-amber-300 font-semibold' : 'text-amber-100/75'
+                  }`}
+                >
+                  <span>{seatLabel(s)}</span>
+                  <span className="font-mono-num text-amber-200">
+                    {state.matchScores[s] ?? 0}p
+                  </span>
+                  <span className="font-mono-num text-amber-200/50">
+                    ({state.capturedCounts[s] ?? 0} kart
+                    {pistiCnt > 0 ? ` · ${pistiCnt} pişti` : ''})
+                  </span>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        <div className="text-amber-200/65 font-mono-num">
+          El {state.roundNumber} · Hedef {state.options.targetScore} Puan
+        </div>
+      </div>
+
+      {/* Main Felt Card Arena */}
+      <div className="relative flex-1 min-h-[260px] rounded-2xl border-2 border-[#6a4024] overflow-hidden shadow-2xl flex flex-col justify-between p-3 sm:p-4 bg-[#10472f]">
+        <img
+          src="/src/assets/images/felt_table_texture_1795690137339.jpg"
+          alt="Pişti çuha kart masası"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover scale-125 opacity-60 pointer-events-none"
+        />
+        <div className="absolute inset-0 bg-[#0d3b27]/45 pointer-events-none" />
+
+        {/* Opponent Hands Row */}
+        <div className="relative z-10 flex flex-wrap items-center justify-center gap-4 sm:gap-8">
+          {opponentSeats.map((s) => {
+            const count = state.handCounts[s] ?? 0;
+            const isTurn = state.phase === 'playing' && state.turnSeat === s;
+            return (
+              <div
+                key={s}
+                className={`flex flex-col items-center gap-1.5 px-3 py-1.5 rounded-xl border transition-colors ${
+                  isTurn
+                    ? 'bg-[#1a110b]/85 border-amber-400/60'
+                    : 'bg-[#0a2a1c]/65 border-emerald-200/12'
+                }`}
+              >
+                <div className="flex items-center gap-1.5 text-[11px]">
+                  <span className={isTurn ? 'text-amber-300 font-semibold' : 'text-amber-100/80'}>
+                    {seatLabel(s)}
+                  </span>
+                  <span className="text-amber-200/50 font-mono-num">
+                    · {state.capturedCounts[s] ?? 0} kart
+                  </span>
+                </div>
+                <div className="flex items-center -space-x-3 h-13">
+                  {count > 0 ? (
+                    Array.from({ length: count }).map((_, i) => <CardBack key={i} compact />)
+                  ) : (
+                    <span className="text-[10px] text-emerald-100/45 px-2">El boş</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Center Deck + Discard Pile */}
+        <div className="relative z-10 flex-1 flex flex-col items-center justify-center py-3">
+          <div className="flex items-center justify-center gap-8 sm:gap-14">
+              {/* Remaining Deck Stack */}
+              <div className="flex flex-col items-center gap-1.5">
+                <div className="relative w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] flex items-center justify-center">
+                  {state.deckCount > 0 ? (
+                    <>
+                      {state.deckCount > 12 && (
+                        <div className="absolute translate-x-1.5 translate-y-1.5 opacity-60">
+                          <CardBack />
+                        </div>
+                      )}
+                      {state.deckCount > 4 && (
+                        <div className="absolute translate-x-0.5 translate-y-0.5 opacity-85">
+                          <CardBack />
+                        </div>
+                      )}
+                      <div className="relative">
+                        <CardBack />
+                      </div>
+                    </>
+                  ) : (
+                    <div className="w-full h-full rounded-xl border-2 border-dashed border-emerald-200/20 flex items-center justify-center text-[11px] text-emerald-100/45 text-center px-2">
+                      Son El
+                    </div>
+                  )}
+                </div>
+                <span className="text-[11px] font-mono-num text-emerald-100/75">
+                  Deste: {state.deckCount}
+                </span>
+              </div>
+
+              {/* Center Discard Pile */}
+              <div className="flex flex-col items-center gap-1.5">
+                <div className="relative w-[96px] h-[118px] sm:w-[112px] sm:h-[138px] flex items-center justify-center">
+                  {state.centerCount === 0 ? (
+                    <div className="w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] rounded-xl border-2 border-dashed border-amber-200/25 bg-[#082417]/40 flex items-center justify-center text-xs text-emerald-100/50 text-center px-2">
+                      Orta Boş
+                    </div>
+                  ) : (
+                    <>
+                      {/* Hidden opening cards underneath */}
+                      {Array.from({ length: shownHiddenBacks }).map((_, i) => (
+                        <div
+                          key={`hidden-${i}`}
+                          style={{
+                            transform: `translate(${(i - 1) * 4}px, ${(1 - i) * 3}px) rotate(${
+                              (i - 1) * 4
+                            }deg)`,
+                          }}
+                          className="absolute"
+                        >
+                          <CardBack />
+                        </div>
+                      ))}
+
+                      {/* Visible face-up played cards */}
+                      <AnimatePresence mode="popLayout">
+                        {visibleStack.map((card, i) => {
+                          const isTop = i === visibleStack.length - 1;
+                          const rot = cardRotation(card.id);
+                          return (
+                            <motion.div
+                              key={card.id}
+                              initial={
+                                isTop
+                                  ? { y: 28, scale: 0.9, opacity: 0.7, rotate: rot * 1.4 }
+                                  : false
+                              }
+                              animate={{ y: 0, scale: 1, opacity: 1, rotate: rot }}
+                              exit={{ scale: 0.75, opacity: 0 }}
+                              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                              className="absolute"
+                            >
+                              <CardFace card={card} />
+                            </motion.div>
+                          );
+                        })}
+                      </AnimatePresence>
+                    </>
+                  )}
+                </div>
+                <span className="text-[11px] font-mono-num text-amber-200/85">
+                  Ortada: {state.centerCount} kart
+                </span>
+              </div>
+            </div>
+
+          {/* Celebratory PİŞTİ! Flash Overlay */}
+          <AnimatePresence>
+            {pistiBanner && (
+              <motion.div
+                key={pistiBanner.key}
+                initial={{ scale: 0.65, opacity: 0, y: 12 }}
+                animate={{ scale: 1, opacity: 1, y: 0 }}
+                exit={{ scale: 1.15, opacity: 0, y: -14 }}
+                transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+                className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-30 flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-[#180f0a] font-display font-extrabold text-xl sm:text-2xl shadow-2xl border-2 border-amber-100 whitespace-nowrap"
+              >
+                <Sparkles className="w-5 h-5" />
+                {pistiBanner.label}
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        {/* Live Notice Footer inside Felt */}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-50/90 pt-1.5 border-t border-emerald-200/12">
+          <span className="font-medium">{state.notice}</span>
+          <span className="text-emerald-200/65 text-[11px]">
+            A=1 · J=1 · Sinek 2=2 · Karo 10=3 · Pişti=10 · Vale Pişti=20 · Fazla Kart=3
+          </span>
+        </div>
+      </div>
+
+      {/* Local Player's Hand */}
+      <div className="rounded-xl bg-[#1f130c]/95 border border-amber-200/15 px-3 py-2.5 shadow-2xl">
+        <div className="flex items-center justify-between text-xs mb-2 px-1">
+          <span className={isMyTurn ? 'text-emerald-400 font-semibold' : 'text-amber-100/70'}>
+            {state.mySeat !== null ? seatLabel(state.mySeat) : 'İzleyici'}
+            {isMyTurn ? ' · Hamle Sırası Sende — Bir kart seç' : ''}
+          </span>
+          {state.mySeat !== null && (
+            <span className="font-mono-num text-amber-200/65">
+              Toplanan: {state.capturedCounts[state.mySeat] ?? 0} kart
+              {(state.pistiCounts[state.mySeat] ?? 0) > 0
+                ? ` · ${state.pistiCounts[state.mySeat]} pişti`
+                : ''}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center justify-center gap-2 sm:gap-3.5 min-h-[112px] sm:min-h-[132px]">
+          {state.myHand.length === 0 ? (
+            <span className="text-xs text-amber-200/45">Elde kart kalmadı</span>
+          ) : (
+            state.myHand.map((card) => (
+              <CardFace
+                key={card.id}
+                card={card}
+                size="lg"
+                interactive={isMyTurn}
+                disabled={!isMyTurn}
+                onClick={() => handlePlayCard(card.id)}
+              />
+            ))
+          )}
+        </div>
+      </div>
+
+      {/* Elevated Front-Layer Round / Match Summary Modal */}
+      {(state.phase === 'round_finished' || state.phase === 'match_finished') && (
+        <div className="fixed inset-x-0 bottom-0 top-[52px] z-50 flex items-center justify-center p-4 bg-[#100906]/82 overflow-y-auto cafe-scroll">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            className="w-full max-w-lg rounded-2xl bg-[#1c120c] border border-amber-300/35 p-5 sm:p-6 text-center space-y-4 shadow-2xl"
+          >
+            <div>
+              <div className="font-display text-2xl sm:text-3xl font-bold text-amber-200">
+                {state.phase === 'match_finished'
+                  ? state.winnerTeam !== null
+                    ? `Takım ${state.winnerTeam + 1} Maçı Kazandı!`
+                    : state.winnerSeat !== null
+                    ? `${seatLabel(state.winnerSeat)} Maçı Kazandı!`
+                    : 'Maç Tamamlandı'
+                  : `El ${state.roundNumber} Özeti`}
+              </div>
+              {/* Single-line visual scoring legend */}
+              <div className="mt-2 flex flex-wrap items-center justify-center gap-x-2 gap-y-1 text-[11px] text-amber-100/75">
+                <span className="inline-flex items-center gap-1">
+                  <MiniCardIcon rank="2" suit="clubs" /> 2p
+                </span>
+                <span className="text-amber-200/35">+</span>
+                <span className="inline-flex items-center gap-1">
+                  <MiniCardIcon rank="10" suit="diamonds" /> 3p
+                </span>
+                <span className="text-amber-200/35">+</span>
+                <span className="inline-flex items-center gap-1">
+                  <MiniCardIcon rank="A" suit="spades" /> 1p
+                </span>
+                <span className="text-amber-200/35">+</span>
+                <span className="inline-flex items-center gap-1">
+                  <MiniCardIcon rank="J" suit="hearts" /> 1p
+                </span>
+                <span className="text-amber-200/35">+</span>
+                <span>Pişti 10p</span>
+                <span className="text-amber-200/35">+</span>
+                <span>Fazla Kart 3p</span>
+              </div>
+            </div>
+
+            {state.teamScores && state.lastRoundSummary?.teamRoundTotals && (
+              <div className="grid grid-cols-2 gap-2 text-xs font-mono-num">
+                <div className="p-2.5 rounded-xl bg-[#27180f] border border-amber-300/20">
+                  <div className="font-sans text-amber-200/70">Takım 1</div>
+                  <div className="text-base font-bold text-amber-300 mt-0.5">
+                    {state.teamScores[0]} puan{' '}
+                    <span className="text-xs text-emerald-300">
+                      (+{state.lastRoundSummary.teamRoundTotals[0]})
+                    </span>
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-xl bg-[#27180f] border border-amber-300/20">
+                  <div className="font-sans text-amber-200/70">Takım 2</div>
+                  <div className="text-base font-bold text-amber-300 mt-0.5">
+                    {state.teamScores[1]} puan{' '}
+                    <span className="text-xs text-emerald-300">
+                      (+{state.lastRoundSummary.teamRoundTotals[1]})
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {state.lastRoundSummary && (
+              <div className="space-y-2 text-xs">
+                {state.lastRoundSummary.seats.map((b) => {
+                  const parts: React.ReactNode[] = [];
+                  if (b.hasClubs2) {
+                    parts.push(
+                      <span key="c2" className="inline-flex items-center gap-1 whitespace-nowrap">
+                        <MiniCardIcon rank="2" suit="clubs" />
+                        <span className="font-mono-num text-amber-100">2p</span>
+                      </span>
+                    );
+                  }
+                  if (b.hasDiamonds10) {
+                    parts.push(
+                      <span key="d10" className="inline-flex items-center gap-1 whitespace-nowrap">
+                        <MiniCardIcon rank="10" suit="diamonds" />
+                        <span className="font-mono-num text-amber-100">3p</span>
+                      </span>
+                    );
+                  }
+                  if (b.jackCount > 0) {
+                    parts.push(
+                      <span key="j" className="inline-flex items-center gap-1 whitespace-nowrap">
+                        <MiniCardIcon rank="J" suit="hearts" />
+                        <span className="font-mono-num text-amber-100">
+                          {b.jackCount > 1 ? `×${b.jackCount} (${b.jackCount}p)` : '1p'}
+                        </span>
+                      </span>
+                    );
+                  }
+                  if (b.aceCount > 0) {
+                    parts.push(
+                      <span key="a" className="inline-flex items-center gap-1 whitespace-nowrap">
+                        <MiniCardIcon rank="A" suit="spades" />
+                        <span className="font-mono-num text-amber-100">
+                          {b.aceCount > 1 ? `×${b.aceCount} (${b.aceCount}p)` : '1p'}
+                        </span>
+                      </span>
+                    );
+                  }
+                  if (b.pistiCount > 0) {
+                    parts.push(
+                      <span
+                        key="pisti"
+                        className="inline-flex items-center gap-1 font-mono-num text-amber-300 font-semibold whitespace-nowrap"
+                      >
+                        Pişti{b.pistiCount > 1 ? ` ×${b.pistiCount}` : ''} ({b.pistiPoints}p)
+                      </span>
+                    );
+                  }
+                  if (b.majorityBonus > 0) {
+                    parts.push(
+                      <span
+                        key="maj"
+                        className="inline-flex items-center font-mono-num text-sky-300 font-semibold whitespace-nowrap"
+                      >
+                        Kart Fazlası 3p
+                      </span>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={b.seat}
+                      className="px-3.5 py-2.5 rounded-xl bg-[#26170e] border border-amber-200/15 text-left space-y-1.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-semibold text-sm text-[#fbf2e4] truncate">
+                            {seatLabel(b.seat)}
+                          </span>
+                          <span className="text-[11px] font-mono-num text-amber-200/55 shrink-0">
+                            ({b.capturedCards} kart)
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 font-mono-num shrink-0">
+                          <span className="text-emerald-300 font-bold">+{b.roundTotal}p</span>
+                          <span className="text-amber-200/40">·</span>
+                          <span className="text-amber-200 font-bold">
+                            Toplam {state.matchScores[b.seat] ?? 0}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Single-line equation with mini card graphics */}
+                      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-amber-100/85 pt-1 border-t border-amber-200/10">
+                        {parts.length === 0 ? (
+                          <span className="text-amber-200/45">Bu elde puan kartı yok (0p)</span>
+                        ) : (
+                          parts.map((part, idx) => (
+                            <span key={idx} className="inline-flex items-center gap-1.5">
+                              {idx > 0 && <span className="text-amber-200/40 font-bold">+</span>}
+                              {part}
+                            </span>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div className="pt-1 flex justify-center">
+              {state.phase === 'match_finished' ? (
+                <button
+                  type="button"
+                  onClick={onRematch}
+                  className="flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-bold text-sm transition-colors shadow-lg"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                  Yeni Maç Başlat
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleNextRound}
+                  className="flex items-center gap-2 px-6 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-bold text-sm transition-colors shadow-lg"
+                >
+                  Sonraki Eli Dağıt
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </div>
+  );
+}

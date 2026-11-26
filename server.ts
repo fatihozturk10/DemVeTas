@@ -1,0 +1,923 @@
+import express from 'express';
+import http from 'http';
+import path from 'path';
+import { fileURLToPath } from 'url';
+import { WebSocketServer, WebSocket } from 'ws';
+import {
+  CAFE_TABLES,
+  DEFAULT_DOST_KAZIGI_OPTIONS,
+  DEFAULT_OKEY101_OPTIONS,
+  DEFAULT_PICTIONARY_OPTIONS,
+  DEFAULT_PISTI_OPTIONS,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  type AvatarConfig,
+  type CafePlayer,
+  type CardGameType,
+  type ClientMessage,
+  type DostKazigiOptions,
+  type DrinkType,
+  type Okey101Options,
+  type PictionaryOptions,
+  type PistiOptions,
+  type RoomSnapshot,
+  type ServerMessage,
+  type TableSession,
+} from './src/shared/types.ts';
+import {
+  applyChessMove,
+  createInitialChessState,
+  resignChess,
+  type ChessMove,
+  type ChessState,
+} from './src/shared/chess.ts';
+import {
+  applyTavlaMove,
+  createInitialTavlaState,
+  rollTavlaDice,
+  undoTavlaTurn,
+  type TavlaState,
+} from './src/shared/tavla.ts';
+import {
+  applyMangalaMove,
+  createInitialMangalaState,
+  type MangalaState,
+} from './src/shared/mangala.ts';
+import {
+  applyOkey101Action,
+  createInitialOkey101State,
+  projectOkey101State,
+  type Okey101FullState,
+} from './src/shared/okey101.ts';
+import {
+  applyReversiMove,
+  createInitialReversiState,
+  type ReversiState,
+} from './src/shared/reversi.ts';
+import {
+  applyPistiAction,
+  createInitialPistiState,
+  projectPistiState,
+  type PistiFullState,
+} from './src/shared/pisti.ts';
+import {
+  applyDostKazigiAction,
+  createInitialDostKazigiState,
+  projectDostKazigiState,
+  type DostKazigiFullState,
+} from './src/shared/dostKazigi.ts';
+import {
+  applyPictionaryAction,
+  createInitialPictionaryState,
+  projectPictionaryState,
+  tickPictionaryState,
+  type PictionaryFullState,
+} from './src/shared/pictionary.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+interface ServerRoom {
+  code: string;
+  players: Map<string, CafePlayer>;
+  sockets: Map<string, WebSocket>;
+  tables: Record<string, TableSession>;
+  emptySince: number | null;
+}
+
+const rooms = new Map<string, ServerRoom>();
+const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateRoomCode(): string {
+  for (let attempt = 0; attempt < 50; attempt++) {
+    let code = '';
+    for (let i = 0; i < 6; i++) {
+      code += CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)];
+    }
+    if (!rooms.has(code)) return code;
+  }
+  return `K${Date.now().toString(36).slice(-5).toUpperCase()}`;
+}
+
+function createInitialTables(): Record<string, TableSession> {
+  const tables: Record<string, TableSession> = {};
+  for (const def of CAFE_TABLES) {
+    tables[def.id] = {
+      tableId: def.id,
+      gameType: def.gameType,
+      seats: Array(def.maxPlayers).fill(null),
+      readyPlayerIds: [],
+      status: 'open',
+      practiceMode: false,
+      okeyOptions: def.gameType === 'okey101' ? { ...DEFAULT_OKEY101_OPTIONS } : undefined,
+      cardGame: def.gameType === 'cards' ? 'pisti' : undefined,
+      pistiOptions: def.gameType === 'cards' ? { ...DEFAULT_PISTI_OPTIONS } : undefined,
+      dostKazigiOptions:
+        def.gameType === 'cards' ? { ...DEFAULT_DOST_KAZIGI_OPTIONS } : undefined,
+      pictionaryOptions:
+        def.gameType === 'pictionary' ? { ...DEFAULT_PICTIONARY_OPTIONS } : undefined,
+      state: null,
+    };
+  }
+  return tables;
+}
+
+function createRoom(): ServerRoom {
+  const code = generateRoomCode();
+  const room: ServerRoom = {
+    code,
+    players: new Map(),
+    sockets: new Map(),
+    tables: createInitialTables(),
+    emptySince: null,
+  };
+  rooms.set(code, room);
+  return room;
+}
+
+function sanitizeAvatar(raw: unknown): AvatarConfig {
+  const a = (raw && typeof raw === 'object' ? raw : {}) as Partial<AvatarConfig>;
+  const safeColor = (v: unknown, fallback: string) =>
+    typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : fallback;
+  const hairStyle =
+    typeof a.hairStyle === 'number' && Number.isInteger(a.hairStyle) && a.hairStyle >= 0 && a.hairStyle <= 5
+      ? a.hairStyle
+      : 0;
+  const facialHair =
+    a.facialHair === 'mustache' || a.facialHair === 'beard'
+      ? a.facialHair
+      : 'none';
+  const accessory =
+    a.accessory === 'glasses' ||
+    a.accessory === 'sunglasses' ||
+    a.accessory === 'beanie' ||
+    a.accessory === 'cap' ||
+    a.accessory === 'scarf'
+      ? a.accessory
+      : 'none';
+  return {
+    jacketColor: safeColor(a.jacketColor, '#b45309'),
+    skinTone: safeColor(a.skinTone, '#eac09b'),
+    hairColor: safeColor(a.hairColor, '#1c1613'),
+    hairStyle,
+    facialHair,
+    accessory,
+  };
+}
+
+function sanitizeName(raw: unknown): string {
+  const s = typeof raw === 'string' ? raw.trim().replace(/\s+/g, ' ').slice(0, 16) : '';
+  return s.length > 0 ? s : 'Misafir';
+}
+
+function projectTableForPlayer(table: TableSession, playerId: string): TableSession {
+  if (table.gameType === 'okey101' && table.state) {
+    const seatIdx = table.seats.indexOf(playerId);
+    return {
+      ...table,
+      state: projectOkey101State(
+        table.state as Okey101FullState,
+        seatIdx >= 0 ? seatIdx : null,
+        table.practiceMode
+      ),
+    };
+  }
+  if (table.gameType === 'cards' && table.state) {
+    const seatIdx = table.seats.indexOf(playerId);
+    if (table.cardGame === 'dost_kazigi') {
+      return {
+        ...table,
+        state: projectDostKazigiState(
+          table.state as DostKazigiFullState,
+          seatIdx >= 0 ? seatIdx : null,
+          table.practiceMode
+        ),
+      };
+    }
+    return {
+      ...table,
+      state: projectPistiState(
+        table.state as PistiFullState,
+        seatIdx >= 0 ? seatIdx : null,
+        table.practiceMode
+      ),
+    };
+  }
+  if (table.gameType === 'pictionary' && table.state) {
+    const seatIdx = table.seats.indexOf(playerId);
+    return {
+      ...table,
+      state: projectPictionaryState(
+        table.state as PictionaryFullState,
+        seatIdx >= 0 ? seatIdx : null,
+        table.practiceMode
+      ),
+    };
+  }
+  return table;
+}
+
+function sendMsg(ws: WebSocket, msg: ServerMessage) {
+  if (ws.readyState === WebSocket.OPEN) {
+    ws.send(JSON.stringify(msg));
+  }
+}
+
+function broadcast(room: ServerRoom, msg: ServerMessage, excludeId?: string) {
+  const serialized = JSON.stringify(msg);
+  for (const [pid, sock] of room.sockets.entries()) {
+    if (pid === excludeId) continue;
+    if (sock.readyState === WebSocket.OPEN) {
+      sock.send(serialized);
+    }
+  }
+}
+
+function broadcastTable(room: ServerRoom, table: TableSession) {
+  for (const [pid, sock] of room.sockets.entries()) {
+    if (sock.readyState === WebSocket.OPEN) {
+      sendMsg(sock, {
+        type: 'table:updated',
+        table: projectTableForPlayer(table, pid),
+      });
+    }
+  }
+}
+
+function buildSnapshotForPlayer(room: ServerRoom, playerId: string): RoomSnapshot {
+  const projectedTables: Record<string, TableSession> = {};
+  for (const [tid, t] of Object.entries(room.tables)) {
+    projectedTables[tid] = projectTableForPlayer(t, playerId);
+  }
+  return {
+    roomCode: room.code,
+    players: Array.from(room.players.values()),
+    tables: projectedTables,
+  };
+}
+
+function startTableGame(table: TableSession) {
+  if (table.gameType === 'chess') {
+    table.state = createInitialChessState();
+  } else if (table.gameType === 'tavla') {
+    table.state = createInitialTavlaState();
+  } else if (table.gameType === 'mangala') {
+    table.state = createInitialMangalaState();
+  } else if (table.gameType === 'reversi') {
+    table.state = createInitialReversiState();
+  } else if (table.gameType === 'okey101') {
+    const occupiedSeats = table.seats
+      .map((pid, idx) => (pid ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const activeSeats = table.practiceMode ? [0, 1] : occupiedSeats;
+    table.state = createInitialOkey101State(activeSeats, table.okeyOptions);
+  } else if (table.gameType === 'cards') {
+    const occupiedSeats = table.seats
+      .map((pid, idx) => (pid ? idx : -1))
+      .filter((idx) => idx >= 0);
+    if (table.cardGame === 'dost_kazigi') {
+      const activeSeats = table.practiceMode ? [0, 1, 2] : occupiedSeats;
+      table.state = createInitialDostKazigiState(activeSeats, table.dostKazigiOptions);
+    } else {
+      const activeSeats = table.practiceMode ? [0, 1] : occupiedSeats;
+      table.state = createInitialPistiState(activeSeats, table.pistiOptions);
+    }
+  } else if (table.gameType === 'pictionary') {
+    const occupiedSeats = table.seats
+      .map((pid, idx) => (pid ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const activeSeats = table.practiceMode ? [0, 1] : occupiedSeats;
+    table.state = createInitialPictionaryState(activeSeats, table.pictionaryOptions);
+  }
+  table.status = 'playing';
+}
+
+function standUpPlayer(room: ServerRoom, player: CafePlayer) {
+  if (!player.seatedTableId) return;
+  const table = room.tables[player.seatedTableId];
+  const def = CAFE_TABLES.find((t) => t.id === player.seatedTableId);
+
+  if (table) {
+    const idx = table.seats.indexOf(player.id);
+    if (idx !== -1) {
+      table.seats[idx] = null;
+    }
+    table.readyPlayerIds = table.readyPlayerIds.filter((id) => id !== player.id);
+
+    const remainingSeated = table.seats.filter(Boolean).length;
+    if (table.status === 'playing' || table.status === 'finished') {
+      if (table.practiceMode || remainingSeated < (def?.minPlayers ?? 2)) {
+        table.status = 'open';
+        table.practiceMode = false;
+        table.state = null;
+        table.readyPlayerIds = [];
+        if (remainingSeated > 0) {
+          broadcast(room, {
+            type: 'toast',
+            message: `${player.name} masadan kalktı. Masa tekrar açık.`,
+          });
+        }
+      }
+    } else if (remainingSeated === 0) {
+      table.practiceMode = false;
+      table.state = null;
+    }
+    broadcastTable(room, table);
+  }
+
+  // Nudge character slightly outward from table
+  if (def && player.seatIndex !== null) {
+    const seat = def.seats[player.seatIndex];
+    if (seat) {
+      const len = Math.hypot(seat.dx, seat.dy) || 1;
+      player.x = Math.max(54, Math.min(WORLD_WIDTH - 54, def.x + seat.dx + (seat.dx / len) * 26));
+      player.y = Math.max(106, Math.min(WORLD_HEIGHT - 54, def.y + seat.dy + (seat.dy / len) * 26));
+    }
+  }
+  player.seatedTableId = null;
+  player.seatIndex = null;
+  broadcast(room, { type: 'player:updated', player });
+}
+
+// Periodically purge empty rooms after 3 minutes
+setInterval(() => {
+  const now = Date.now();
+  for (const [code, room] of rooms.entries()) {
+    if (room.players.size === 0 && room.emptySince && now - room.emptySince > 180_000) {
+      rooms.delete(code);
+    }
+  }
+}, 30_000);
+
+// Tick timed Pictionary tables every second (word choice timeout, letter hints, draw timer)
+setInterval(() => {
+  const now = Date.now();
+  for (const room of rooms.values()) {
+    for (const table of Object.values(room.tables)) {
+      if (table.gameType !== 'pictionary' || table.status !== 'playing' || !table.state) {
+        continue;
+      }
+      const res = tickPictionaryState(table.state as PictionaryFullState, now);
+      if (res.changed) {
+        table.state = res.state;
+        if (res.state.phase === 'match_finished') {
+          table.status = 'finished';
+        }
+        broadcastTable(room, table);
+      }
+    }
+  }
+}, 1000);
+
+async function startServer() {
+  const app = express();
+  const PORT = Number(process.env.PORT) || 3000;
+
+  app.get('/api/health', (_req, res) => {
+    res.json({ ok: true, activeRooms: rooms.size });
+  });
+
+  const server = http.createServer(app);
+  const wss = new WebSocketServer({ server, path: '/ws' });
+
+  wss.on('connection', (ws) => {
+    let currentRoom: ServerRoom | null = null;
+    let currentPlayerId: string | null = null;
+
+    ws.on('message', (raw) => {
+      let msg: ClientMessage;
+      try {
+        msg = JSON.parse(raw.toString()) as ClientMessage;
+      } catch {
+        return;
+      }
+
+      if (msg.type === 'room:create' || msg.type === 'room:join') {
+        // Leave previous room if already in one
+        if (currentRoom && currentPlayerId) {
+          const prevPlayer = currentRoom.players.get(currentPlayerId);
+          if (prevPlayer) standUpPlayer(currentRoom, prevPlayer);
+          currentRoom.players.delete(currentPlayerId);
+          currentRoom.sockets.delete(currentPlayerId);
+          broadcast(currentRoom, { type: 'player:left', playerId: currentPlayerId });
+          if (currentRoom.players.size === 0) currentRoom.emptySince = Date.now();
+        }
+
+        let room: ServerRoom | undefined;
+        if (msg.type === 'room:create') {
+          room = createRoom();
+        } else {
+          const code = String(msg.roomCode ?? '')
+            .trim()
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, '');
+          room = rooms.get(code);
+          if (!room) {
+            sendMsg(ws, {
+              type: 'room:error',
+              message: `"${code || '—'}" oda kodu bulunamadı. Arkadaşından kodu tekrar kontrol et.`,
+            });
+            return;
+          }
+          if (room.players.size >= 12) {
+            sendMsg(ws, {
+              type: 'room:error',
+              message: 'Bu kafe odası şu an dolu (en fazla 12 kişi).',
+            });
+            return;
+          }
+        }
+
+        const playerId = `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        const spawnOffset = (room.players.size % 5) * 38 - 76;
+        const player: CafePlayer = {
+          id: playerId,
+          name: sanitizeName(msg.name),
+          x: 680 + spawnOffset,
+          y: 200 + Math.floor(room.players.size / 5) * 28,
+          facing: Math.PI / 2,
+          moving: false,
+          avatar: sanitizeAvatar(msg.avatar),
+          drink: 'none',
+          seatedTableId: null,
+          seatIndex: null,
+          chatText: null,
+          chatAt: 0,
+        };
+
+        room.emptySince = null;
+        room.players.set(playerId, player);
+        room.sockets.set(playerId, ws);
+        currentRoom = room;
+        currentPlayerId = playerId;
+
+        sendMsg(ws, {
+          type: 'room:joined',
+          playerId,
+          snapshot: buildSnapshotForPlayer(room, playerId),
+        });
+        broadcast(room, { type: 'player:joined', player }, playerId);
+        return;
+      }
+
+      if (!currentRoom || !currentPlayerId) return;
+      const player = currentRoom.players.get(currentPlayerId);
+      if (!player) return;
+
+      if (msg.type === 'player:move') {
+        if (player.seatedTableId) return;
+        const x = Number(msg.x);
+        const y = Number(msg.y);
+        const facing = Number(msg.facing);
+        if (!Number.isFinite(x) || !Number.isFinite(y) || !Number.isFinite(facing)) return;
+        player.x = Math.max(48, Math.min(WORLD_WIDTH - 48, x));
+        player.y = Math.max(98, Math.min(WORLD_HEIGHT - 48, y));
+        player.facing = facing;
+        player.moving = Boolean(msg.moving);
+        broadcast(
+          currentRoom,
+          {
+            type: 'player:moved',
+            playerId: player.id,
+            x: player.x,
+            y: player.y,
+            facing: player.facing,
+            moving: player.moving,
+          },
+          player.id
+        );
+        return;
+      }
+
+      if (msg.type === 'player:chat') {
+        const text = String(msg.text ?? '').trim().slice(0, 72);
+        if (!text) return;
+        player.chatText = text;
+        player.chatAt = Date.now();
+        broadcast(currentRoom, { type: 'player:updated', player });
+        return;
+      }
+
+      if (msg.type === 'player:drink') {
+        const drink: DrinkType =
+          msg.drink === 'tea' || msg.drink === 'coffee' ? msg.drink : 'none';
+        player.drink = drink;
+        broadcast(currentRoom, { type: 'player:updated', player });
+        return;
+      }
+
+      if (msg.type === 'table:sit') {
+        const def = CAFE_TABLES.find((t) => t.id === msg.tableId);
+        const table = currentRoom.tables[msg.tableId];
+        if (!def || !table) return;
+
+        if (player.seatedTableId === table.tableId) return;
+
+        // Prevent joining an already-started game unless open
+        if (table.status === 'playing' && !table.practiceMode) {
+          sendMsg(ws, {
+            type: 'toast',
+            message: 'Bu masada oyun devam ediyor. Bitmesini bekleyebilirsin.',
+          });
+          return;
+        }
+
+        // If practice mode was running solo and a real friend sits, reset to open lobby so they can play together!
+        if (table.practiceMode) {
+          table.practiceMode = false;
+          table.status = 'open';
+          table.state = null;
+          table.readyPlayerIds = [];
+        }
+
+        let targetSeat =
+          typeof msg.seatIndex === 'number' &&
+          msg.seatIndex >= 0 &&
+          msg.seatIndex < def.maxPlayers &&
+          table.seats[msg.seatIndex] === null
+            ? msg.seatIndex
+            : table.seats.findIndex((s) => s === null);
+
+        if (targetSeat === -1) {
+          sendMsg(ws, { type: 'toast', message: 'Bu masada boş sandalye kalmadı.' });
+          return;
+        }
+
+        if (player.seatedTableId) {
+          standUpPlayer(currentRoom, player);
+        }
+
+        table.seats[targetSeat] = player.id;
+        player.seatedTableId = table.tableId;
+        player.seatIndex = targetSeat;
+        player.x = def.x + def.seats[targetSeat].dx;
+        player.y = def.y + def.seats[targetSeat].dy;
+        player.facing = def.seats[targetSeat].facing;
+        player.moving = false;
+
+        broadcast(currentRoom, { type: 'player:updated', player });
+        broadcastTable(currentRoom, table);
+        return;
+      }
+
+      if (msg.type === 'table:leave') {
+        standUpPlayer(currentRoom, player);
+        return;
+      }
+
+      if (msg.type === 'table:ready') {
+        if (!player.seatedTableId) return;
+        const table = currentRoom.tables[player.seatedTableId];
+        const def = CAFE_TABLES.find((t) => t.id === player.seatedTableId);
+        if (!table || !def || table.status === 'playing') return;
+
+        if (table.readyPlayerIds.includes(player.id)) {
+          table.readyPlayerIds = table.readyPlayerIds.filter((id) => id !== player.id);
+        } else {
+          table.readyPlayerIds.push(player.id);
+        }
+
+        const seatedIds = table.seats.filter((id): id is string => id !== null);
+        if (
+          seatedIds.length >= def.minPlayers &&
+          seatedIds.every((id) => table.readyPlayerIds.includes(id))
+        ) {
+          table.practiceMode = false;
+          startTableGame(table);
+        }
+
+        broadcastTable(currentRoom, table);
+        return;
+      }
+
+      if (msg.type === 'table:start_practice') {
+        if (!player.seatedTableId) return;
+        const table = currentRoom.tables[player.seatedTableId];
+        if (!table || table.status === 'playing') return;
+        const seatedCount = table.seats.filter(Boolean).length;
+        if (seatedCount !== 1) {
+          sendMsg(ws, {
+            type: 'toast',
+            message: 'Masada başka oyuncu varken birlikte Hazır verip oynayabilirsiniz.',
+          });
+          return;
+        }
+        table.practiceMode = true;
+        startTableGame(table);
+        broadcastTable(currentRoom, table);
+        return;
+      }
+
+      if (msg.type === 'table:update_options') {
+        if (!player.seatedTableId) return;
+        const table = currentRoom.tables[player.seatedTableId];
+        if (!table || table.status !== 'open') return;
+
+        if (table.gameType === 'okey101' && msg.options) {
+          const incoming = msg.options;
+          const prev: Okey101Options = table.okeyOptions ?? { ...DEFAULT_OKEY101_OPTIONS };
+          table.okeyOptions = {
+            paired: typeof incoming.paired === 'boolean' ? incoming.paired : prev.paired,
+            katlamali: typeof incoming.katlamali === 'boolean' ? incoming.katlamali : prev.katlamali,
+            eseKatlamasiz:
+              typeof incoming.eseKatlamasiz === 'boolean'
+                ? incoming.eseKatlamasiz
+                : prev.eseKatlamasiz,
+            yandanAlmaCezali:
+              typeof incoming.yandanAlmaCezali === 'boolean'
+                ? incoming.yandanAlmaCezali
+                : prev.yandanAlmaCezali,
+            islekAtmaCezali:
+              typeof incoming.islekAtmaCezali === 'boolean'
+                ? incoming.islekAtmaCezali
+                : prev.islekAtmaCezali,
+            okeyAtmaCarpani:
+              typeof incoming.okeyAtmaCarpani === 'boolean'
+                ? incoming.okeyAtmaCarpani
+                : prev.okeyAtmaCarpani,
+          };
+          table.readyPlayerIds = [];
+          broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'cards') {
+          if (msg.cardGame === 'pisti' || msg.cardGame === 'dost_kazigi') {
+            table.cardGame = msg.cardGame as CardGameType;
+          }
+          if (msg.pistiOptions) {
+            const prev: PistiOptions = table.pistiOptions ?? { ...DEFAULT_PISTI_OPTIONS };
+            const inc = msg.pistiOptions;
+            table.pistiOptions = {
+              targetScore:
+                inc.targetScore === 51 || inc.targetScore === 101 || inc.targetScore === 151
+                  ? inc.targetScore
+                  : prev.targetScore,
+              paired: typeof inc.paired === 'boolean' ? inc.paired : prev.paired,
+            };
+          }
+          if (msg.dostKazigiOptions) {
+            const prev: DostKazigiOptions = table.dostKazigiOptions ?? {
+              ...DEFAULT_DOST_KAZIGI_OPTIONS,
+            };
+            const inc = msg.dostKazigiOptions;
+            table.dostKazigiOptions = {
+              totalRounds:
+                inc.totalRounds === 3 || inc.totalRounds === 5 || inc.totalRounds === 7
+                  ? inc.totalRounds
+                  : prev.totalRounds,
+            };
+          }
+          table.readyPlayerIds = [];
+          broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'pictionary' && msg.pictionaryOptions) {
+          const prev: PictionaryOptions = table.pictionaryOptions ?? {
+            ...DEFAULT_PICTIONARY_OPTIONS,
+          };
+          const inc = msg.pictionaryOptions;
+          table.pictionaryOptions = {
+            roundsPerPlayer:
+              inc.roundsPerPlayer === 1 ||
+              inc.roundsPerPlayer === 2 ||
+              inc.roundsPerPlayer === 3
+                ? inc.roundsPerPlayer
+                : prev.roundsPerPlayer,
+            drawSeconds:
+              inc.drawSeconds === 60 || inc.drawSeconds === 75 || inc.drawSeconds === 90
+                ? inc.drawSeconds
+                : prev.drawSeconds,
+            category:
+              inc.category === 'all' ||
+              inc.category === 'daily' ||
+              inc.category === 'animals' ||
+              inc.category === 'food' ||
+              inc.category === 'places'
+                ? inc.category
+                : prev.category,
+          };
+          table.readyPlayerIds = [];
+          broadcastTable(currentRoom, table);
+          return;
+        }
+        return;
+      }
+
+      if (msg.type === 'table:rematch') {
+        if (!player.seatedTableId) return;
+        const table = currentRoom.tables[player.seatedTableId];
+        const def = CAFE_TABLES.find((t) => t.id === player.seatedTableId);
+        if (!table || !def) return;
+        const seatedCount = table.seats.filter(Boolean).length;
+        if (table.practiceMode || seatedCount >= def.minPlayers) {
+          startTableGame(table);
+          broadcastTable(currentRoom, table);
+        } else {
+          table.status = 'open';
+          table.state = null;
+          table.readyPlayerIds = [];
+          broadcastTable(currentRoom, table);
+        }
+        return;
+      }
+
+      if (msg.type === 'table:return_lobby') {
+        if (!player.seatedTableId) return;
+        const table = currentRoom.tables[player.seatedTableId];
+        if (!table) return;
+        table.status = 'open';
+        table.practiceMode = false;
+        table.state = null;
+        table.readyPlayerIds = [];
+        broadcastTable(currentRoom, table);
+        return;
+      }
+
+      if (msg.type === 'table:action') {
+        if (!player.seatedTableId || player.seatIndex === null) return;
+        const table = currentRoom.tables[player.seatedTableId];
+        if (!table || table.status !== 'playing' || !table.state) return;
+
+        const action = msg.action ?? {};
+        const allowAny = table.practiceMode;
+
+        if (table.gameType === 'chess') {
+          const state = table.state as ChessState;
+          if (action.kind === 'resign') {
+            table.state = resignChess(state, player.seatIndex);
+            table.status = 'finished';
+            broadcastTable(currentRoom, table);
+            return;
+          }
+          const res = applyChessMove(state, player.seatIndex, action as unknown as ChessMove, allowAny);
+          if (res.error) {
+            sendMsg(ws, { type: 'toast', message: res.error });
+            return;
+          }
+          table.state = res.state;
+          if (res.state.winner) table.status = 'finished';
+          broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'tavla') {
+          const state = table.state as TavlaState;
+          let res: { state: TavlaState; error?: string };
+          if (action.kind === 'roll') {
+            res = rollTavlaDice(state, player.seatIndex, allowAny);
+          } else if (action.kind === 'undo') {
+            res = undoTavlaTurn(state, player.seatIndex, allowAny);
+          } else if (action.kind === 'move') {
+            res = applyTavlaMove(
+              state,
+              player.seatIndex,
+              Number(action.from),
+              Number(action.to),
+              allowAny
+            );
+          } else {
+            return;
+          }
+          if (res.error) {
+            sendMsg(ws, { type: 'toast', message: res.error });
+            return;
+          }
+          table.state = res.state;
+          if (res.state.phase === 'finished') table.status = 'finished';
+          broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'mangala') {
+          const state = table.state as MangalaState;
+          const res = applyMangalaMove(
+            state,
+            player.seatIndex,
+            Number(action.pitIndex),
+            allowAny
+          );
+          if (res.error) {
+            sendMsg(ws, { type: 'toast', message: res.error });
+            return;
+          }
+          table.state = res.state;
+          if (res.state.winner !== null) table.status = 'finished';
+          broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'reversi') {
+          const state = table.state as ReversiState;
+          const res = applyReversiMove(
+            state,
+            player.seatIndex,
+            Number(action.row),
+            Number(action.col),
+            allowAny
+          );
+          if (res.error) {
+            sendMsg(ws, { type: 'toast', message: res.error });
+            return;
+          }
+          table.state = res.state;
+          if (res.state.winner !== null) table.status = 'finished';
+          broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'okey101') {
+          const state = table.state as Okey101FullState;
+          const res = applyOkey101Action(state, player.seatIndex, action, allowAny);
+          if (res.error) {
+            sendMsg(ws, { type: 'toast', message: res.error });
+            return;
+          }
+          table.state = res.state;
+          if (res.state.phase === 'finished') table.status = 'finished';
+          broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'cards') {
+          if (table.cardGame === 'dost_kazigi') {
+            const state = table.state as DostKazigiFullState;
+            const res = applyDostKazigiAction(state, player.seatIndex, action, allowAny);
+            if (res.error) {
+              sendMsg(ws, { type: 'toast', message: res.error });
+              return;
+            }
+            table.state = res.state;
+            if (res.state.phase === 'match_finished') table.status = 'finished';
+            broadcastTable(currentRoom, table);
+            return;
+          }
+
+          const state = table.state as PistiFullState;
+          const res = applyPistiAction(state, player.seatIndex, action, allowAny);
+          if (res.error) {
+            sendMsg(ws, { type: 'toast', message: res.error });
+            return;
+          }
+          table.state = res.state;
+          if (res.state.phase === 'match_finished') table.status = 'finished';
+          broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'pictionary') {
+          const state = table.state as PictionaryFullState;
+          const res = applyPictionaryAction(state, player.seatIndex, action, allowAny);
+          if (res.error) {
+            sendMsg(ws, { type: 'toast', message: res.error });
+            return;
+          }
+          table.state = res.state;
+          if (res.state.phase === 'match_finished') table.status = 'finished';
+          broadcastTable(currentRoom, table);
+          return;
+        }
+      }
+    });
+
+    ws.on('close', () => {
+      if (!currentRoom || !currentPlayerId) return;
+      const player = currentRoom.players.get(currentPlayerId);
+      if (player) {
+        standUpPlayer(currentRoom, player);
+      }
+      currentRoom.players.delete(currentPlayerId);
+      currentRoom.sockets.delete(currentPlayerId);
+      broadcast(currentRoom, { type: 'player:left', playerId: currentPlayerId });
+      if (currentRoom.players.size === 0) {
+        currentRoom.emptySince = Date.now();
+      }
+    });
+  });
+
+  const isProd = process.env.NODE_ENV === 'production';
+  if (!isProd) {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distPath = path.resolve(__dirname, 'dist');
+    app.use(express.static(distPath));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distPath, 'index.html'));
+    });
+  }
+
+  server.listen(PORT, '0.0.0.0', () => {
+    console.log(`Dem & Taş sunucusu port ${PORT} üzerinde çalışıyor.`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Sunucu başlatılamadı:', err);
+  process.exit(1);
+});

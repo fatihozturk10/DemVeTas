@@ -1,0 +1,1174 @@
+import {
+  CAFE_TABLES,
+  TEA_BAR_INTERACT_POINT,
+  TEA_BAR_RECT,
+  WORLD_HEIGHT,
+  WORLD_WIDTH,
+  type CafePlayer,
+  type CafeTableDef,
+  type TableSession,
+} from '../shared/types';
+
+export interface RenderPlayer extends CafePlayer {
+  renderX: number;
+  renderY: number;
+  renderFacing: number;
+  walkCycle: number;
+}
+
+export interface CafeRenderInput {
+  ctx: CanvasRenderingContext2D;
+  viewWidth: number;
+  viewHeight: number;
+  cameraX: number;
+  cameraY: number;
+  zoom: number;
+  time: number;
+  localPlayerId: string;
+  players: RenderPlayer[];
+  tables: Record<string, TableSession>;
+  nearbyTableId: string | null;
+  nearTeaBar: boolean;
+  walkTarget: { x: number; y: number; at: number } | null;
+}
+
+function drawRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, r);
+}
+
+function drawKilimRug(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  primary: string,
+  accent: string
+) {
+  ctx.save();
+  const x = cx - w / 2;
+  const y = cy - h / 2;
+
+  // Rug fringe
+  ctx.strokeStyle = '#d9c5a3';
+  ctx.lineWidth = 2;
+  for (let fy = y + 8; fy < y + h - 4; fy += 8) {
+    ctx.beginPath();
+    ctx.moveTo(x - 7, fy);
+    ctx.lineTo(x, fy);
+    ctx.moveTo(x + w, fy);
+    ctx.lineTo(x + w + 7, fy);
+    ctx.stroke();
+  }
+
+  // Outer rug body
+  ctx.fillStyle = primary;
+  drawRoundedRect(ctx, x, y, w, h, 6);
+  ctx.fill();
+
+  // Inner border
+  ctx.strokeStyle = accent;
+  ctx.lineWidth = 4;
+  ctx.strokeRect(x + 12, y + 12, w - 24, h - 24);
+
+  ctx.strokeStyle = 'rgba(245, 231, 206, 0.35)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(x + 20, y + 20, w - 40, h - 40);
+
+  // Anatolian diamond motifs
+  ctx.fillStyle = accent;
+  const cols = 3;
+  const stepX = (w - 80) / cols;
+  for (let i = 0; i < cols; i++) {
+    const dx = x + 40 + stepX * (i + 0.5);
+    ctx.beginPath();
+    ctx.moveTo(dx, cy - 22);
+    ctx.lineTo(dx + 22, cy);
+    ctx.lineTo(dx, cy + 22);
+    ctx.lineTo(dx - 22, cy);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#e7d2ad';
+    ctx.beginPath();
+    ctx.moveTo(dx, cy - 10);
+    ctx.lineTo(dx + 10, cy);
+    ctx.lineTo(dx, cy + 10);
+    ctx.lineTo(dx - 10, cy);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = accent;
+  }
+
+  ctx.restore();
+}
+
+function drawPlant(ctx: CanvasRenderingContext2D, cx: number, cy: number, time: number) {
+  ctx.save();
+  // Shadow
+  ctx.fillStyle = 'rgba(12, 8, 5, 0.35)';
+  ctx.beginPath();
+  ctx.ellipse(cx + 4, cy + 8, 26, 20, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Terracotta pot
+  ctx.fillStyle = '#9a4629';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 19, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#c56b47';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Soil
+  ctx.fillStyle = '#3b2416';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Swaying olive leaves
+  const sway = Math.sin(time * 1.4 + cx * 0.01) * 0.06;
+  const leafCount = 7;
+  for (let i = 0; i < leafCount; i++) {
+    const ang = (i / leafCount) * Math.PI * 2 + sway;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(ang);
+    ctx.fillStyle = i % 2 === 0 ? '#3f6a45' : '#528255';
+    ctx.beginPath();
+    ctx.ellipse(14, 0, 12, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Center foliage
+  ctx.fillStyle = '#629463';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawTeaBar(ctx: CanvasRenderingContext2D, time: number, highlighted: boolean) {
+  const { x, y, w, h } = TEA_BAR_RECT;
+  ctx.save();
+
+  // Counter shadow
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.42)';
+  drawRoundedRect(ctx, x + 6, y + 10, w, h, 10);
+  ctx.fill();
+
+  // Highlight ring when player is near
+  if (highlighted) {
+    ctx.strokeStyle = 'rgba(245, 185, 92, 0.85)';
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, x - 5, y - 5, w + 10, h + 10, 14);
+    ctx.stroke();
+  }
+
+  // Marble & walnut counter top
+  ctx.fillStyle = '#472c1b';
+  drawRoundedRect(ctx, x, y, w, h, 10);
+  ctx.fill();
+
+  ctx.fillStyle = '#dfd0b8';
+  drawRoundedRect(ctx, x + 8, y + 8, w - 16, h - 18, 6);
+  ctx.fill();
+
+  // Copper Semaver (Turkish tea urn)
+  const sx = x + 62;
+  const sy = y + 42;
+  ctx.fillStyle = '#6e3418';
+  ctx.beginPath();
+  ctx.arc(sx, sy, 23, 0, Math.PI * 2);
+  ctx.fill();
+  const copGrad = ctx.createRadialGradient(sx - 6, sy - 6, 3, sx, sy, 22);
+  copGrad.addColorStop(0, '#f3b778');
+  copGrad.addColorStop(0.55, '#c67332');
+  copGrad.addColorStop(1, '#7a3c16');
+  ctx.fillStyle = copGrad;
+  ctx.beginPath();
+  ctx.arc(sx, sy, 20, 0, Math.PI * 2);
+  ctx.fill();
+  // Lid knob
+  ctx.fillStyle = '#f8d5a3';
+  ctx.beginPath();
+  ctx.arc(sx, sy, 6, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Animated rising steam wisps from semaver
+  for (let i = 0; i < 3; i++) {
+    const p = (time * 0.6 + i * 0.33) % 1;
+    const alpha = Math.sin(p * Math.PI) * 0.42;
+    ctx.fillStyle = `rgba(255, 248, 235, ${alpha.toFixed(3)})`;
+    ctx.beginPath();
+    ctx.arc(sx + Math.sin(time * 2 + i * 2) * 5, sy - 10 - p * 28, 4 + p * 7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Brass tea tray with glowing tulip tea glasses
+  ctx.fillStyle = '#b98b44';
+  ctx.beginPath();
+  ctx.ellipse(x + 165, y + 46, 38, 24, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#e5be75';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  const glassPositions = [
+    [x + 148, y + 42],
+    [x + 170, y + 36],
+    [x + 181, y + 52],
+    [x + 156, y + 56],
+  ];
+  for (const [gx, gy] of glassPositions) {
+    ctx.fillStyle = '#f3ece1';
+    ctx.beginPath();
+    ctx.arc(gx, gy, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#9f2314';
+    ctx.beginPath();
+    ctx.arc(gx, gy, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Turkish coffee cezve & cups
+  ctx.fillStyle = '#3c2518';
+  drawRoundedRect(ctx, x + 228, y + 24, 68, 44, 6);
+  ctx.fill();
+  ctx.fillStyle = '#f5ede0';
+  ctx.beginPath();
+  ctx.arc(x + 248, y + 46, 8, 0, Math.PI * 2);
+  ctx.arc(x + 276, y + 46, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#4e2a17';
+  ctx.beginPath();
+  ctx.arc(x + 248, y + 46, 5, 0, Math.PI * 2);
+  ctx.arc(x + 276, y + 46, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Sign label below counter
+  ctx.font = '600 13px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#f3d9b1';
+  ctx.fillText('Çay Ocağı · İnce Belli & Kahve', x + w / 2, y + h + 18);
+
+  ctx.restore();
+}
+
+function drawChair(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  facing: number,
+  occupied: boolean,
+  highlighted: boolean
+) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(facing + Math.PI / 2);
+
+  // Subtle floor highlight if open & table highlighted
+  if (highlighted && !occupied) {
+    ctx.strokeStyle = 'rgba(245, 194, 107, 0.75)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(0, 0, 23, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Shadow
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.35)';
+  drawRoundedRect(ctx, -15, -12, 32, 30, 8);
+  ctx.fill();
+
+  // Seat cushion
+  ctx.fillStyle = occupied ? '#7f3b26' : '#5e2c1d';
+  drawRoundedRect(ctx, -16, -14, 32, 28, 7);
+  ctx.fill();
+  ctx.strokeStyle = '#3c1e12';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Wooden chair back (at bottom because character faces -Y in local coords)
+  ctx.fillStyle = '#6f4225';
+  drawRoundedRect(ctx, -18, 9, 36, 9, 4);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function drawTableMiniature(ctx: CanvasRenderingContext2D, def: CafeTableDef) {
+  const { x, y, width, height, gameType } = def;
+
+  if (gameType === 'chess') {
+    const size = 76;
+    const bx = x - size / 2;
+    const by = y - size / 2;
+    ctx.fillStyle = '#2d1a0f';
+    drawRoundedRect(ctx, bx - 4, by - 4, size + 8, size + 8, 4);
+    ctx.fill();
+    const cell = size / 8;
+    for (let r = 0; r < 8; r++) {
+      for (let c = 0; c < 8; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#ead7b7' : '#7b4c2d';
+        ctx.fillRect(bx + c * cell, by + r * cell, cell, cell);
+      }
+    }
+    // Miniature chess pieces on first two & last two ranks
+    for (let c = 0; c < 8; c++) {
+      ctx.fillStyle = '#1b1411';
+      ctx.beginPath();
+      ctx.arc(bx + (c + 0.5) * cell, by + 0.5 * cell, 2.8, 0, Math.PI * 2);
+      ctx.arc(bx + (c + 0.5) * cell, by + 1.5 * cell, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fbf4e7';
+      ctx.beginPath();
+      ctx.arc(bx + (c + 0.5) * cell, by + 6.5 * cell, 2.2, 0, Math.PI * 2);
+      ctx.arc(bx + (c + 0.5) * cell, by + 7.5 * cell, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (gameType === 'tavla') {
+    const bw = 112;
+    const bh = 74;
+    const bx = x - bw / 2;
+    const by = y - bh / 2;
+    ctx.fillStyle = '#3a2011';
+    drawRoundedRect(ctx, bx - 4, by - 4, bw + 8, bh + 8, 5);
+    ctx.fill();
+    ctx.fillStyle = '#e4cda5';
+    ctx.fillRect(bx, by, bw, bh);
+    // Center hinge bar
+    ctx.fillStyle = '#4f2c17';
+    ctx.fillRect(x - 4, by, 8, bh);
+    // Triangles
+    for (let half = 0; half < 2; half++) {
+      const startX = half === 0 ? bx + 2 : x + 6;
+      const triW = (bw / 2 - 8) / 6;
+      for (let i = 0; i < 6; i++) {
+        const tx = startX + i * triW;
+        ctx.fillStyle = i % 2 === 0 ? '#7a2c1e' : '#3a261a';
+        // Top triangles
+        ctx.beginPath();
+        ctx.moveTo(tx, by);
+        ctx.lineTo(tx + triW, by);
+        ctx.lineTo(tx + triW / 2, by + bh * 0.42);
+        ctx.closePath();
+        ctx.fill();
+        // Bottom triangles
+        ctx.fillStyle = i % 2 === 1 ? '#7a2c1e' : '#3a261a';
+        ctx.beginPath();
+        ctx.moveTo(tx, by + bh);
+        ctx.lineTo(tx + triW, by + bh);
+        ctx.lineTo(tx + triW / 2, by + bh * 0.58);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+    // Pair of miniature dice
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x - 16, y - 4, 8, 8);
+    ctx.fillRect(x + 9, y - 2, 8, 8);
+  } else if (gameType === 'okey101') {
+    const fw = width - 22;
+    const fh = height - 22;
+    ctx.fillStyle = '#145338';
+    drawRoundedRect(ctx, x - fw / 2, y - fh / 2, fw, fh, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#1e6e4b';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // 4 Wooden Istaka racks along each edge
+    ctx.fillStyle = '#8b572a';
+    drawRoundedRect(ctx, x - 52, y + fh / 2 - 18, 104, 13, 3);
+    ctx.fill();
+    drawRoundedRect(ctx, x - 52, y - fh / 2 + 5, 104, 13, 3);
+    ctx.fill();
+    drawRoundedRect(ctx, x - fw / 2 + 5, y - 52, 13, 104, 3);
+    ctx.fill();
+    drawRoundedRect(ctx, x + fw / 2 - 18, y - 52, 13, 104, 3);
+    ctx.fill();
+
+    // Center indicator tile & draw stacks
+    ctx.fillStyle = '#f8f0df';
+    drawRoundedRect(ctx, x - 18, y - 12, 16, 22, 3);
+    ctx.fill();
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(x - 10, y - 1, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#e5d4b7';
+    drawRoundedRect(ctx, x + 4, y - 12, 16, 22, 3);
+    ctx.fill();
+  } else if (gameType === 'mangala') {
+    const bw = 122;
+    const bh = 62;
+    const bx = x - bw / 2;
+    const by = y - bh / 2;
+    ctx.fillStyle = '#63381c';
+    drawRoundedRect(ctx, bx, by, bw, bh, 12);
+    ctx.fill();
+    ctx.strokeStyle = '#8e552c';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Left & Right Hazine stores
+    ctx.fillStyle = '#3c1f0e';
+    drawRoundedRect(ctx, bx + 6, by + 8, 14, bh - 16, 7);
+    ctx.fill();
+    drawRoundedRect(ctx, bx + bw - 20, by + 8, 14, bh - 16, 7);
+    ctx.fill();
+
+    // 12 pits
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < 6; c++) {
+        const px = bx + 29 + c * 12.8;
+        const py = by + 18 + r * 26;
+        ctx.fillStyle = '#3c1f0e';
+        ctx.beginPath();
+        ctx.arc(px, py, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#d4c3a3';
+        ctx.beginPath();
+        ctx.arc(px - 1.2, py - 1, 1.6, 0, Math.PI * 2);
+        ctx.arc(px + 1.5, py + 1.2, 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  } else if (gameType === 'reversi') {
+    const size = 76;
+    const bx = x - size / 2;
+    const by = y - size / 2;
+    ctx.fillStyle = '#2d1a0f';
+    drawRoundedRect(ctx, bx - 4, by - 4, size + 8, size + 8, 5);
+    ctx.fill();
+
+    // Emerald felt board
+    ctx.fillStyle = '#156b42';
+    ctx.fillRect(bx, by, size, size);
+
+    // 8x8 grid lines
+    const cell = size / 8;
+    ctx.strokeStyle = 'rgba(7, 36, 22, 0.55)';
+    ctx.lineWidth = 0.8;
+    for (let i = 1; i < 8; i++) {
+      ctx.beginPath();
+      ctx.moveTo(bx + i * cell, by);
+      ctx.lineTo(bx + i * cell, by + size);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(bx, by + i * cell);
+      ctx.lineTo(bx + size, by + i * cell);
+      ctx.stroke();
+    }
+
+    // Iconic Reversi discs (center 4 + a couple flanking discs)
+    const discs: [number, number, 'b' | 'w'][] = [
+      [3, 3, 'w'],
+      [4, 4, 'w'],
+      [3, 4, 'b'],
+      [4, 3, 'b'],
+      [2, 3, 'b'],
+      [5, 4, 'w'],
+    ];
+    for (const [r, c, color] of discs) {
+      const cx = bx + (c + 0.5) * cell;
+      const cy = by + (r + 0.5) * cell;
+      ctx.fillStyle = color === 'b' ? '#161413' : '#f7f1e3';
+      ctx.beginPath();
+      ctx.arc(cx, cy, cell * 0.36, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = color === 'b' ? '#403934' : '#c5b79c';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
+  } else if (gameType === 'cards') {
+    const fw = width - 24;
+    const fh = height - 22;
+    // Deep emerald/teal card baize felt with gold trim
+    ctx.fillStyle = '#134e37';
+    drawRoundedRect(ctx, x - fw / 2, y - fh / 2, fw, fh, 12);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(218, 174, 96, 0.55)';
+    ctx.lineWidth = 1.6;
+    drawRoundedRect(ctx, x - fw / 2 + 5, y - fh / 2 + 5, fw - 10, fh - 10, 8);
+    ctx.stroke();
+
+    // Miniature crimson card deck on left of center
+    ctx.fillStyle = '#7c1d24';
+    drawRoundedRect(ctx, x - 34, y - 13, 18, 25, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#e5be75';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Center played playing cards slightly fanned
+    const cards: { dx: number; dy: number; rot: number; red: boolean }[] = [
+      { dx: 4, dy: -2, rot: -0.22, red: false },
+      { dx: 12, dy: 0, rot: 0.14, red: true },
+    ];
+    for (const c of cards) {
+      ctx.save();
+      ctx.translate(x + c.dx, y + c.dy);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = '#fbf5e8';
+      drawRoundedRect(ctx, -9, -12, 18, 24, 2.5);
+      ctx.fill();
+      ctx.strokeStyle = '#c8b698';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      // Tiny suit diamond/spade dot
+      ctx.fillStyle = c.red ? '#c41e3a' : '#1c1917';
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Miniature card hands near south & north edges
+    for (const dir of [-1, 1]) {
+      for (let i = -1; i <= 1; i++) {
+        ctx.save();
+        ctx.translate(x + i * 7, y + dir * (fh / 2 - 12));
+        ctx.rotate(i * 0.14);
+        ctx.fillStyle = '#6b1920';
+        drawRoundedRect(ctx, -5, -7, 10, 14, 2);
+        ctx.fill();
+        ctx.strokeStyle = '#e3c07b';
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+  } else if (gameType === 'pictionary') {
+    // Tilted sketchbook pad in center
+    ctx.save();
+    ctx.translate(x - 10, y);
+    ctx.rotate(-0.06);
+    ctx.fillStyle = '#fdf8ee';
+    drawRoundedRect(ctx, -40, -28, 80, 56, 4);
+    ctx.fill();
+    ctx.strokeStyle = '#cbb99e';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Spiral binding dots on top of pad
+    ctx.fillStyle = '#5c4b3c';
+    for (let i = -30; i <= 30; i += 10) {
+      ctx.beginPath();
+      ctx.arc(i, -24, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Playful miniature doodle on the sketchbook (sun + little house)
+    ctx.fillStyle = '#eab308';
+    ctx.beginPath();
+    ctx.arc(-20, -8, 6, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = '#dc2626';
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(2, 2);
+    ctx.lineTo(14, -10);
+    ctx.lineTo(26, 2);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.strokeStyle = '#0284c7';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(5, 2, 18, 14);
+    ctx.restore();
+
+    // Wooden painter's palette on the right
+    ctx.save();
+    ctx.translate(x + 54, y + 8);
+    ctx.fillStyle = '#d4a36a';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 17, 13, 0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#7a4b25';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    const dabs: [number, number, string][] = [
+      [-7, -4, '#dc2626'],
+      [0, -6, '#eab308'],
+      [7, -3, '#16a34a'],
+      [5, 4, '#0284c7'],
+    ];
+    for (const [dx, dy, c] of dabs) {
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(dx, dy, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Two colored pencils resting near top-right
+    const pencils: { dx: number; dy: number; rot: number; color: string }[] = [
+      { dx: 48, dy: -22, rot: 0.35, color: '#ea580c' },
+      { dx: 58, dy: -18, rot: 0.55, color: '#7c3aed' },
+    ];
+    for (const p of pencils) {
+      ctx.save();
+      ctx.translate(x + p.dx, y + p.dy);
+      ctx.rotate(p.rot);
+      ctx.fillStyle = p.color;
+      ctx.fillRect(-13, -2, 24, 4);
+      ctx.fillStyle = '#f5d7b0';
+      ctx.beginPath();
+      ctx.moveTo(11, -2);
+      ctx.lineTo(16, 0);
+      ctx.lineTo(11, 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+}
+
+function drawTable(
+  ctx: CanvasRenderingContext2D,
+  def: CafeTableDef,
+  session: TableSession | undefined,
+  highlighted: boolean
+) {
+  ctx.save();
+
+  // Draw chairs first so table slightly overlaps edge cleanly
+  for (const seat of def.seats) {
+    const occupied = Boolean(session?.seats[seat.index]);
+    drawChair(ctx, def.x + seat.dx, def.y + seat.dy, seat.facing, occupied, highlighted);
+  }
+
+  const tx = def.x - def.width / 2;
+  const ty = def.y - def.height / 2;
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(8, 5, 3, 0.44)';
+  drawRoundedRect(ctx, tx + 7, ty + 11, def.width, def.height, 14);
+  ctx.fill();
+
+  // Proximity highlight aura
+  if (highlighted) {
+    ctx.strokeStyle = 'rgba(245, 185, 92, 0.9)';
+    ctx.lineWidth = 3.5;
+    drawRoundedRect(ctx, tx - 5, ty - 5, def.width + 10, def.height + 10, 18);
+    ctx.stroke();
+  }
+
+  // Walnut tabletop
+  const woodGrad = ctx.createLinearGradient(tx, ty, tx + def.width, ty + def.height);
+  woodGrad.addColorStop(0, '#6a4024');
+  woodGrad.addColorStop(0.5, '#58331b');
+  woodGrad.addColorStop(1, '#462714');
+  ctx.fillStyle = woodGrad;
+  drawRoundedRect(ctx, tx, ty, def.width, def.height, 14);
+  ctx.fill();
+
+  ctx.strokeStyle = '#8b5a34';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Board miniature on tabletop
+  drawTableMiniature(ctx, def);
+
+  // Clean unboxed table title & seat count below table
+  const seatedCount = session ? session.seats.filter(Boolean).length : 0;
+  const statusText =
+    session?.status === 'playing'
+      ? session.practiceMode
+        ? 'Pratik'
+        : 'Oyun Sürüyor'
+      : `${seatedCount}/${def.maxPlayers} Kişi`;
+
+  ctx.textAlign = 'center';
+  const labelY = def.y + def.height / 2 + 48;
+  ctx.font = '700 13px "Plus Jakarta Sans", sans-serif';
+  ctx.fillStyle = 'rgba(15, 10, 7, 0.72)';
+  ctx.fillText(def.name, def.x + 1, labelY + 1);
+  ctx.fillStyle = '#f6e7d0';
+  ctx.fillText(def.name, def.x, labelY);
+
+  ctx.font = '500 11px "Plus Jakarta Sans", sans-serif';
+  ctx.fillStyle = session?.status === 'playing' ? '#f5b95c' : '#cbb69a';
+  ctx.fillText(statusText, def.x, labelY + 15);
+
+  ctx.restore();
+}
+
+function drawPlayer(
+  ctx: CanvasRenderingContext2D,
+  p: RenderPlayer,
+  isLocal: boolean,
+  nowMs: number
+) {
+  ctx.save();
+  const bob = p.moving && !p.seatedTableId ? Math.sin(p.walkCycle * 10) * 2.5 : 0;
+  const px = p.renderX;
+  const py = p.renderY;
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.38)';
+  ctx.beginPath();
+  ctx.ellipse(px, py + 15, 17, 10, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Subtle brass selection ring under local player
+  if (isLocal && !p.seatedTableId) {
+    ctx.strokeStyle = 'rgba(245, 185, 92, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(px, py + 14, 21, 12, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.save();
+  ctx.translate(px, py + bob);
+
+  // Slight rotation toward facing for shoulders
+  const dirX = Math.cos(p.renderFacing);
+  const dirY = Math.sin(p.renderFacing);
+
+  // Feet animation while walking
+  if (p.moving && !p.seatedTableId) {
+    const stride = Math.sin(p.walkCycle * 10) * 5;
+    ctx.fillStyle = '#241812';
+    ctx.beginPath();
+    ctx.ellipse(-6 + dirX * stride, 13 + dirY * stride * 0.5, 5, 3.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(6 - dirX * stride, 13 - dirY * stride * 0.5, 5, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Torso / Jacket
+  ctx.fillStyle = p.avatar.jacketColor;
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 16, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(20, 12, 8, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Subtle jacket lapel / collar detail
+  ctx.fillStyle = 'rgba(255, 248, 238, 0.84)';
+  ctx.beginPath();
+  ctx.arc(dirX * 2.8, 2 + dirY * 1.8, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cozy knitted scarf around collar
+  if (p.avatar.accessory === 'scarf') {
+    ctx.fillStyle = '#9f1d22';
+    ctx.beginPath();
+    ctx.ellipse(0, 2, 11.5, 5.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#f5d48f';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // Hanging scarf tail
+    ctx.fillStyle = '#85161b';
+    drawRoundedRect(ctx, 3 + dirX * 2, 3 + dirY * 1.5, 4.8, 10, 2);
+    ctx.fill();
+  }
+
+  // Carried Turkish tea or coffee cup in right hand
+  if (p.drink !== 'none') {
+    const hx = 14 + dirX * 4;
+    const hy = 3 + dirY * 4;
+    ctx.fillStyle = '#f4ece1';
+    ctx.beginPath();
+    ctx.arc(hx, hy, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = p.drink === 'tea' ? '#b02412' : '#4a2511';
+    ctx.beginPath();
+    ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Back layer for long flowing hair (hairStyle 4)
+  if (p.avatar.hairStyle === 4) {
+    ctx.fillStyle = p.avatar.hairColor;
+    ctx.beginPath();
+    ctx.ellipse(0, -1, 14.5, 13.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle ears
+  ctx.fillStyle = p.avatar.skinTone;
+  ctx.beginPath();
+  ctx.arc(-12, -8, 2.8, 0, Math.PI * 2);
+  ctx.arc(12, -8, 2.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Head
+  ctx.fillStyle = p.avatar.skinTone;
+  ctx.beginPath();
+  ctx.arc(0, -8, 12.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(20, 12, 8, 0.45)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Hair styles (0: kısa, 1: dalgalı, 2: topuz, 3: kıvırcık, 4: uzun, 5: yok)
+  ctx.fillStyle = p.avatar.hairColor;
+  if (p.avatar.hairStyle === 0) {
+    // Classic short
+    ctx.beginPath();
+    ctx.arc(0, -10.5, 12.5, Math.PI * 1.02, Math.PI * 1.98);
+    ctx.fill();
+  } else if (p.avatar.hairStyle === 1) {
+    // Wavy side sweep
+    ctx.beginPath();
+    ctx.arc(0, -10, 13, Math.PI * 0.85, Math.PI * 2.15);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(-9.5, -5.5, 5, 0, Math.PI * 2);
+    ctx.arc(9.5, -5.5, 5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.avatar.hairStyle === 2) {
+    // Top bun
+    ctx.beginPath();
+    ctx.arc(0, -10, 12.5, Math.PI * 0.95, Math.PI * 2.05);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -22, 6, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.avatar.hairStyle === 3) {
+    // Curly crown
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.arc(i * 4.5, -17 + Math.abs(i) * 1.6, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (p.avatar.hairStyle === 4) {
+    // Long parted bangs
+    ctx.beginPath();
+    ctx.arc(0, -10.5, 13, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(-10.5, -3, 3.6, 8, 0.12, 0, Math.PI * 2);
+    ctx.ellipse(10.5, -3, 3.6, 8, -0.12, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Eyes & facial hair oriented toward facing direction
+  const eyeOffsetX = dirX * 3.5;
+  const eyeOffsetY = dirY * 2.2;
+  if (dirY > -0.85) {
+    // Beard (under mouth)
+    if (p.avatar.facialHair === 'beard') {
+      ctx.fillStyle = p.avatar.hairColor;
+      ctx.beginPath();
+      ctx.arc(eyeOffsetX * 0.65, -4 + eyeOffsetY * 0.6, 8.8, 0.18, Math.PI - 0.18);
+      ctx.fill();
+    } else if (p.avatar.facialHair === 'mustache') {
+      ctx.strokeStyle = p.avatar.hairColor;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-4 + eyeOffsetX * 0.8, -2.5 + eyeOffsetY * 0.8);
+      ctx.quadraticCurveTo(eyeOffsetX * 0.8, -4.4 + eyeOffsetY * 0.8, 4 + eyeOffsetX * 0.8, -2.5 + eyeOffsetY * 0.8);
+      ctx.stroke();
+    }
+
+    // Eyes with subtle catchlight
+    ctx.fillStyle = '#1b1411';
+    ctx.beginPath();
+    ctx.arc(-4 + eyeOffsetX, -7 + eyeOffsetY, 1.6, 0, Math.PI * 2);
+    ctx.arc(4 + eyeOffsetX, -7 + eyeOffsetY, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.8)';
+    ctx.beginPath();
+    ctx.arc(-4.5 + eyeOffsetX, -7.5 + eyeOffsetY, 0.55, 0, Math.PI * 2);
+    ctx.arc(3.5 + eyeOffsetX, -7.5 + eyeOffsetY, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Accessories
+  if (p.avatar.accessory === 'glasses' && dirY > -0.85) {
+    ctx.strokeStyle = '#292524';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(-4.2 + eyeOffsetX, -7 + eyeOffsetY, 3.6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(4.2 + eyeOffsetX, -7 + eyeOffsetY, 3.6, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-0.6 + eyeOffsetX, -7 + eyeOffsetY);
+    ctx.lineTo(0.6 + eyeOffsetX, -7 + eyeOffsetY);
+    ctx.stroke();
+  } else if (p.avatar.accessory === 'sunglasses' && dirY > -0.85) {
+    ctx.fillStyle = '#141210';
+    ctx.strokeStyle = '#d49c54';
+    ctx.lineWidth = 1.1;
+    drawRoundedRect(ctx, -8.5 + eyeOffsetX, -9.8 + eyeOffsetY, 7.6, 5.2, 1.6);
+    ctx.fill();
+    ctx.stroke();
+    drawRoundedRect(ctx, 0.9 + eyeOffsetX, -9.8 + eyeOffsetY, 7.6, 5.2, 1.6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-0.9 + eyeOffsetX, -7.5 + eyeOffsetY);
+    ctx.lineTo(0.9 + eyeOffsetX, -7.5 + eyeOffsetY);
+    ctx.stroke();
+  } else if (p.avatar.accessory === 'beanie') {
+    ctx.fillStyle = '#991b1b';
+    ctx.beginPath();
+    ctx.arc(0, -13, 12.5, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f5ece1';
+    ctx.fillRect(-12, -14, 24, 3.5);
+  } else if (p.avatar.accessory === 'cap') {
+    ctx.fillStyle = '#1e3a5f';
+    ctx.beginPath();
+    ctx.arc(0, -13, 12.5, Math.PI, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(-11 + dirX * 5, -13.5, 22, 4);
+  }
+
+  ctx.restore();
+
+  // Nameplate (clean typography over soft dark text shadow — no pill clutter)
+  ctx.font = isLocal
+    ? '700 12px "Plus Jakarta Sans", sans-serif'
+    : '600 12px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  const nameY = py + 31;
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.85)';
+  ctx.fillText(p.name, px + 1, nameY + 1);
+  ctx.fillStyle = isLocal ? '#fde68a' : '#f5ece1';
+  ctx.fillText(p.name, px, nameY);
+
+  // Floating chat bubble (visible for 5.5 seconds)
+  if (p.chatText && nowMs - p.chatAt < 5500) {
+    const age = nowMs - p.chatAt;
+    const alpha = age > 4500 ? Math.max(0, 1 - (age - 4500) / 1000) : 1;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = '600 12px "Plus Jakarta Sans", sans-serif';
+    const textW = Math.min(200, ctx.measureText(p.chatText).width + 20);
+    const bx = px - textW / 2;
+    const by = py - 54;
+    ctx.fillStyle = '#fbf4e7';
+    drawRoundedRect(ctx, bx, by, textW, 26, 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(92, 54, 26, 0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Pointer triangle
+    ctx.fillStyle = '#fbf4e7';
+    ctx.beginPath();
+    ctx.moveTo(px - 5, by + 26);
+    ctx.lineTo(px + 5, by + 26);
+    ctx.lineTo(px, by + 32);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#291910';
+    ctx.textAlign = 'center';
+    ctx.fillText(p.chatText, px, by + 17, textW - 12);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+export function renderCafeWorld(input: CafeRenderInput) {
+  const {
+    ctx,
+    viewWidth,
+    viewHeight,
+    cameraX,
+    cameraY,
+    zoom,
+    time,
+    localPlayerId,
+    players,
+    tables,
+    nearbyTableId,
+    nearTeaBar,
+    walkTarget,
+  } = input;
+
+  const nowMs = Date.now();
+
+  // Exterior cafe void
+  ctx.fillStyle = '#140e0a';
+  ctx.fillRect(0, 0, viewWidth, viewHeight);
+
+  ctx.save();
+  ctx.translate(viewWidth / 2, viewHeight / 2);
+  ctx.scale(zoom, zoom);
+  ctx.translate(-cameraX, -cameraY);
+
+  // 1. Warm walnut plank parquet floor
+  ctx.fillStyle = '#3b2517';
+  ctx.fillRect(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+
+  const plankH = 32;
+  const plankW = 110;
+  for (let row = 0; row < Math.ceil(WORLD_HEIGHT / plankH); row++) {
+    const y = row * plankH;
+    const offset = (row % 2) * (plankW / 2);
+    for (let col = -1; col < Math.ceil(WORLD_WIDTH / plankW) + 1; col++) {
+      const x = col * plankW + offset;
+      const shade = ((row * 7 + col * 13) & 3) * 4;
+      ctx.fillStyle = `rgb(${64 + shade}, ${40 + Math.floor(shade * 0.7)}, ${25 + Math.floor(shade * 0.5)})`;
+      ctx.fillRect(x + 1, y + 1, plankW - 2, plankH - 2);
+    }
+  }
+
+  // 2. Cozy stone & wood wainscot walls
+  ctx.fillStyle = '#25170f';
+  ctx.fillRect(0, 0, WORLD_WIDTH, 90);
+  ctx.fillRect(0, WORLD_HEIGHT - 36, WORLD_WIDTH, 36);
+  ctx.fillRect(0, 0, 36, WORLD_HEIGHT);
+  ctx.fillRect(WORLD_WIDTH - 36, 0, 36, WORLD_HEIGHT);
+
+  // Wall trim molding
+  ctx.fillStyle = '#734729';
+  ctx.fillRect(34, 86, WORLD_WIDTH - 68, 6);
+
+  // Sunlit arched cafe windows along top right wall
+  const windowXs = [810, 995, 1170];
+  for (const wx of windowXs) {
+    // Window frame
+    ctx.fillStyle = '#5d3820';
+    drawRoundedRect(ctx, wx - 4, 16, 128, 68, 8);
+    ctx.fill();
+    // Warm Golden Istanbul sunset view outside
+    const skyGrad = ctx.createLinearGradient(wx, 20, wx, 80);
+    skyGrad.addColorStop(0, '#f5c072');
+    skyGrad.addColorStop(0.65, '#e89b52');
+    skyGrad.addColorStop(1, '#4f6d82');
+    ctx.fillStyle = skyGrad;
+    drawRoundedRect(ctx, wx + 2, 22, 116, 56, 4);
+    ctx.fill();
+    // Window mullions
+    ctx.fillStyle = '#5d3820';
+    ctx.fillRect(wx + 58, 22, 4, 56);
+    ctx.fillRect(wx + 2, 48, 116, 4);
+
+    // Diagonal sunbeam across wooden floor
+    const beam = ctx.createLinearGradient(wx + 60, 90, wx - 35, 360);
+    beam.addColorStop(0, 'rgba(255, 214, 145, 0.14)');
+    beam.addColorStop(1, 'rgba(255, 214, 145, 0)');
+    ctx.fillStyle = beam;
+    ctx.beginPath();
+    ctx.moveTo(wx + 4, 90);
+    ctx.lineTo(wx + 120, 90);
+    ctx.lineTo(wx + 32, 340);
+    ctx.lineTo(wx - 84, 340);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Board game wooden bookshelf at top center
+  ctx.fillStyle = '#4e2d18';
+  drawRoundedRect(ctx, 520, 48, 220, 74, 6);
+  ctx.fill();
+  ctx.strokeStyle = '#7b4a29';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  const boxColors = ['#991b1b', '#1e40af', '#166534', '#b45309', '#6d28d9', '#0f766e', '#9a3412'];
+  for (let i = 0; i < 11; i++) {
+    ctx.fillStyle = boxColors[i % boxColors.length];
+    ctx.fillRect(530 + i * 18.5, 58, 14, 24);
+    ctx.fillStyle = boxColors[(i + 3) % boxColors.length];
+    ctx.fillRect(530 + i * 18.5, 88, 14, 24);
+  }
+
+  // 3. Anatolian Kilim rugs
+  drawKilimRug(ctx, 710, 545, 290, 470, '#6e2321', '#c78a3b');
+  drawKilimRug(ctx, 280, 575, 240, 430, '#22473c', '#c88e42');
+  drawKilimRug(ctx, 1095, 555, 240, 430, '#5a2520', '#cfa052');
+
+  // Entrance doormat at bottom center
+  ctx.fillStyle = '#755336';
+  drawRoundedRect(ctx, 620, WORLD_HEIGHT - 64, 120, 26, 4);
+  ctx.fill();
+  ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#edd8b6';
+  ctx.fillText('HOŞ GELDİNİZ', 680, WORLD_HEIGHT - 47);
+
+  // 4. Tap-to-walk ground ripple marker
+  if (walkTarget && nowMs - walkTarget.at < 900) {
+    const p = (nowMs - walkTarget.at) / 900;
+    ctx.strokeStyle = `rgba(245, 196, 110, ${(1 - p) * 0.8})`;
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(walkTarget.x, walkTarget.y, 8 + p * 22, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // 5. Tea bar & Plants
+  drawTeaBar(ctx, time, nearTeaBar);
+  drawPlant(ctx, 70, 126, time);
+  drawPlant(ctx, 1288, 126, time);
+  drawPlant(ctx, 70, 824, time);
+  drawPlant(ctx, 1288, 824, time);
+
+  // Tea bar interaction subtle floor marker
+  if (nearTeaBar) {
+    ctx.strokeStyle = 'rgba(245, 185, 92, 0.4)';
+    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(TEA_BAR_INTERACT_POINT.x, TEA_BAR_INTERACT_POINT.y, 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // 6. Tables & Players sorted by Y for natural 2.5D depth overlap
+  type DrawItem =
+    | { kind: 'table'; y: number; def: CafeTableDef }
+    | { kind: 'player'; y: number; player: RenderPlayer };
+
+  const items: DrawItem[] = [
+    ...CAFE_TABLES.map((def) => ({ kind: 'table' as const, y: def.y, def })),
+    ...players.map((player) => ({ kind: 'player' as const, y: player.renderY, player })),
+  ];
+  items.sort((a, b) => a.y - b.y);
+
+  for (const item of items) {
+    if (item.kind === 'table') {
+      drawTable(ctx, item.def, tables[item.def.id], nearbyTableId === item.def.id);
+    } else {
+      drawPlayer(ctx, item.player, item.player.id === localPlayerId, nowMs);
+    }
+  }
+
+  // 7. Warm brass pendant lamp light pools over each table & tea bar
+  const lampPoints = [
+    ...CAFE_TABLES.map((t) => ({ x: t.x, y: t.y, r: 175 })),
+    { x: 270, y: 155, r: 190 },
+  ];
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const lp of lampPoints) {
+    const g = ctx.createRadialGradient(lp.x, lp.y, 10, lp.x, lp.y, lp.r);
+    g.addColorStop(0, 'rgba(255, 198, 108, 0.13)');
+    g.addColorStop(0.55, 'rgba(255, 178, 86, 0.045)');
+    g.addColorStop(1, 'rgba(255, 178, 86, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(lp.x, lp.y, lp.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+
+  ctx.restore();
+}

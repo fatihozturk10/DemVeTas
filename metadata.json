@@ -1,0 +1,6 @@
+{
+  "name": "Dem & Taş",
+  "description": "Arkadaşlarla oda koduyla buluşup kafede dolaşarak gerçek zamanlı Satranç, Tavla, Okey 101 ve Mangala oynanan masa oyunları kafesi.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
