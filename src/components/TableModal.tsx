@@ -10,6 +10,7 @@ import {
   DEFAULT_OKEY101_OPTIONS,
   DEFAULT_PICTIONARY_OPTIONS,
   DEFAULT_PISTI_OPTIONS,
+  DEFAULT_REVERSI_OPTIONS,
   DEFAULT_SCRIBBLE_ART_OPTIONS,
   DEFAULT_TELEPHONE_OPTIONS,
   DICE_GAME_LABELS,
@@ -29,6 +30,7 @@ import {
   type PictionaryCategory,
   type PictionaryOptions,
   type PistiOptions,
+  type ReversiOptions,
   type ScribbleArtOptions,
   type TableSession,
   type TelephoneOptions,
@@ -83,6 +85,7 @@ interface TableModalProps {
     scribbleArtOptions?: Partial<ScribbleArtOptions>;
     diceGame?: DiceGameType;
     farkleOptions?: Partial<FarkleOptions>;
+    reversiOptions?: Partial<ReversiOptions>;
   }) => void;
   onRematch: () => void;
   onReturnToLobby: () => void;
@@ -1200,6 +1203,55 @@ export function TableModal({
               );
             })()}
 
+            {/* Reversi Table Settings */}
+            {table.gameType === 'reversi' && (() => {
+              const rOpts = table.reversiOptions ?? DEFAULT_REVERSI_OPTIONS;
+              return (
+                <div className="p-3.5 rounded-xl bg-[#160d08] border border-amber-200/12 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+                      Reversi Masa Ayarları
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-[#1d120b] border border-amber-200/10">
+                    <div>
+                      <div className="text-xs font-semibold text-amber-100">
+                        Hamle Belirteçleri (+1, +2)
+                      </div>
+                      <div className="text-[11px] text-amber-200/55">
+                        Kapalıysa her iki oyuncu da tahtada ipucu olmadan oynar
+                      </div>
+                    </div>
+                    <div className="grid grid-cols-2 gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateOptions({ reversiOptions: { showMoveHints: true } })}
+                        className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
+                          rOpts.showMoveHints
+                            ? 'bg-amber-500 text-[#180f0a]'
+                            : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
+                        }`}
+                      >
+                        Açık
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateOptions({ reversiOptions: { showMoveHints: false } })}
+                        className={`px-3 py-1.5 rounded-md text-xs font-bold transition-colors ${
+                          !rOpts.showMoveHints
+                            ? 'bg-amber-500 text-[#180f0a]'
+                            : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
+                        }`}
+                      >
+                        Kapalı
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+
             {/* Invite Friend Room Code Strip */}
             <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#130b07] border border-amber-200/12">
               <div>
@@ -1278,6 +1330,7 @@ export function TableModal({
             mySeat={mySeat >= 0 ? mySeat : null}
             practiceMode={table.practiceMode}
             seatNames={seatNames}
+            tableShowHints={table.reversiOptions?.showMoveHints ?? true}
             onAction={onTableAction}
             onRematch={onRematch}
           />

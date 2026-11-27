@@ -23,7 +23,15 @@ export interface TavlaState {
   dice: [number, number] | null;
   remainingDice: number[];
   turnStartSnapshot: TavlaSnapshot | null;
-  lastMove: { from: number; to: number; player: 0 | 1 } | null;
+  moveSeq: number;
+  rollSeq: number;
+  lastMove: {
+    seq: number;
+    from: number;
+    to: number;
+    player: 0 | 1;
+    hitBlot: boolean;
+  } | null;
   notice: string | null;
   winner: 0 | 1 | null;
   winType: 'normal' | 'mars' | null;
@@ -52,6 +60,8 @@ export function createInitialTavlaState(): TavlaState {
     dice: null,
     remainingDice: [],
     turnStartSnapshot: null,
+    moveSeq: 0,
+    rollSeq: 0,
     lastMove: null,
     notice: 'Beyaz zar atarak oyuna başlar.',
     winner: null,
@@ -154,6 +164,7 @@ export function rollTavlaDice(
     dice: [d1, d2],
     remainingDice,
     phase: 'move',
+    rollSeq: (state.rollSeq ?? 0) + 1,
     turnStartSnapshot: {
       points: [...state.points],
       bar: [state.bar[0], state.bar[1]],
@@ -224,6 +235,15 @@ export function applyTavlaMove(
   const dieIdx = remainingDice.indexOf(chosen.die);
   if (dieIdx !== -1) remainingDice.splice(dieIdx, 1);
 
+  const nextSeq = (state.moveSeq ?? 0) + 1;
+  const moveRecord = {
+    seq: nextSeq,
+    from,
+    to,
+    player,
+    hitBlot: chosen.hitsBlot,
+  };
+
   // Check victory
   if (borneOff[player] >= 15) {
     const isMars = borneOff[opp] === 0;
@@ -236,7 +256,8 @@ export function applyTavlaMove(
         remainingDice: [],
         phase: 'finished',
         turnStartSnapshot: null,
-        lastMove: { from, to, player },
+        moveSeq: nextSeq,
+        lastMove: moveRecord,
         winner: player,
         winType: isMars ? 'mars' : 'normal',
         notice: isMars
@@ -252,7 +273,8 @@ export function applyTavlaMove(
     bar,
     borneOff,
     remainingDice,
-    lastMove: { from, to, player },
+    moveSeq: nextSeq,
+    lastMove: moveRecord,
     notice: chosen.hitsBlot ? 'Pul kırıldı!' : state.notice,
   };
 
@@ -296,6 +318,7 @@ export function undoTavlaTurn(
       bar: [state.turnStartSnapshot.bar[0], state.turnStartSnapshot.bar[1]],
       borneOff: [state.turnStartSnapshot.borneOff[0], state.turnStartSnapshot.borneOff[1]],
       remainingDice: [...state.turnStartSnapshot.remainingDice],
+      lastMove: null,
       notice: 'Tur hamleleri geri alındı.',
     },
   };

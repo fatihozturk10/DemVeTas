@@ -14,6 +14,7 @@ import {
   DEFAULT_OKEY101_OPTIONS,
   DEFAULT_PICTIONARY_OPTIONS,
   DEFAULT_PISTI_OPTIONS,
+  DEFAULT_REVERSI_OPTIONS,
   DEFAULT_SCRIBBLE_ART_OPTIONS,
   DEFAULT_TELEPHONE_OPTIONS,
   WORLD_HEIGHT,
@@ -32,6 +33,7 @@ import {
   type Okey101Options,
   type PictionaryOptions,
   type PistiOptions,
+  type ReversiOptions,
   type RoomSnapshot,
   type ScribbleArtOptions,
   type ServerMessage,
@@ -178,6 +180,7 @@ function createInitialTables(): Record<string, TableSession> {
         def.gameType === 'pictionary' ? { ...DEFAULT_SCRIBBLE_ART_OPTIONS } : undefined,
       diceGame: def.gameType === 'dice' ? 'farkle' : undefined,
       farkleOptions: def.gameType === 'dice' ? { ...DEFAULT_FARKLE_OPTIONS } : undefined,
+      reversiOptions: def.gameType === 'reversi' ? { ...DEFAULT_REVERSI_OPTIONS } : undefined,
       state: null,
     };
   }
@@ -1095,6 +1098,17 @@ async function startServer() {
                   : prev.entryThreshold,
             };
           }
+          table.readyPlayerIds = [];
+          broadcastTable(currentRoom, table);
+          return;
+        }
+        if (table.gameType === 'reversi' && msg.reversiOptions) {
+          const prev: ReversiOptions = table.reversiOptions ?? { ...DEFAULT_REVERSI_OPTIONS };
+          const inc = msg.reversiOptions;
+          table.reversiOptions = {
+            showMoveHints:
+              typeof inc.showMoveHints === 'boolean' ? inc.showMoveHints : prev.showMoveHints,
+          };
           table.readyPlayerIds = [];
           broadcastTable(currentRoom, table);
           return;

@@ -1,6 +1,6 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion } from 'motion/react';
-import { RotateCcw } from 'lucide-react';
+import { Eye, EyeOff, RotateCcw } from 'lucide-react';
 import { getLegalReversiMoves, type ReversiState } from '../../shared/reversi';
 import { sound } from '../../game/sound';
 
@@ -9,6 +9,7 @@ interface ReversiBoardProps {
   mySeat: number | null;
   practiceMode: boolean;
   seatNames: (string | null)[];
+  tableShowHints?: boolean;
   onAction: (action: Record<string, unknown>) => void;
   onRematch: () => void;
 }
@@ -18,9 +19,24 @@ export function ReversiBoard({
   mySeat,
   practiceMode,
   seatNames,
+  tableShowHints = true,
   onAction,
   onRematch,
 }: ReversiBoardProps) {
+  const [personalShowHints, setPersonalShowHints] = useState<boolean>(true);
+  const [invalidCell, setInvalidCell] = useState<string | null>(null);
+  const invalidTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (invalidTimerRef.current !== null) window.clearTimeout(invalidTimerRef.current);
+    },
+    []
+  );
+
+  // If the table lobby disabled hints, enforce hints OFF for both players; otherwise allow personal toggle in-game
+  const showHints = tableShowHints && personalShowHints;
+
   const isMyTurn =
     state.winner === null && (practiceMode || mySeat === state.turn);
 
@@ -46,9 +62,18 @@ export function ReversiBoard({
   }, [state.flippedCells]);
 
   const handleCellClick = (r: number, c: number) => {
-    if (!isMyTurn) return;
+    if (!isMyTurn || state.board[r][c] !== null) return;
     const flipCount = legalMap.get(`${r}-${c}`);
-    if (!flipCount) return;
+    if (!flipCount) {
+      if (!showHints) {
+        const key = `${r}-${c}`;
+        setInvalidCell(key);
+        sound.playWoodTap(155, 0.08);
+        if (invalidTimerRef.current !== null) window.clearTimeout(invalidTimerRef.current);
+        invalidTimerRef.current = window.setTimeout(() => setInvalidCell(null), 260);
+      }
+      return;
+    }
     sound.playWoodTap(340 + Math.min(flipCount, 6) * 35, 0.14);
     onAction({ row: r, col: c });
   };
@@ -90,19 +115,25 @@ export function ReversiBoard({
               const isLast =
                 state.lastMove?.[0] === r && state.lastMove?.[1] === c;
               const wasFlipped = flippedSet.has(key);
+              const isInvalidFlash = invalidCell === key;
+              const canClickCell = showHints ? Boolean(flipCount) : isMyTurn && cell === null;
 
               return (
                 <button
                   key={key}
                   type="button"
                   onClick={() => handleCellClick(r, c)}
-                  disabled={!flipCount}
+                  disabled={!canClickCell}
                   aria-label={`Kare ${r + 1}-${c + 1}`}
                   className={`relative flex items-center justify-center rounded-[3px] transition-colors duration-150 focus:outline-none ${
-                    isLast
+                    isInvalidFlash
+                      ? 'bg-red-800/70'
+                      : isLast
                       ? 'bg-[#1d6e49]'
-                      : flipCount
+                      : showHints && flipCount
                       ? 'bg-[#165c3c] hover:bg-[#1e7a50] cursor-pointer'
+                      : canClickCell
+                      ? 'bg-[#124d32] hover:bg-[#175c3c] cursor-pointer'
                       : 'bg-[#124d32] cursor-default'
                   }`}
                 >
@@ -124,7 +155,7 @@ export function ReversiBoard({
                           : 'bg-gradient-to-br from-[#ffffff] via-[#f3eadb] to-[#cbbca5] border-[#b59d7a]'
                       } ${isLast ? 'ring-2 ring-amber-400/80' : ''}`}
                     />
-                  ) : flipCount ? (
+                  ) : showHints && flipCount ? (
                     <span className="flex items-center justify-center w-6 h-6 mland:w-5 mland:h-5 rounded-full bg-amber-300/20 border border-amber-300/60 text-[10px] mland:text-[9px] font-mono-num font-bold text-amber-200">
                       +{flipCount}
                     </span>
@@ -164,6 +195,26 @@ export function ReversiBoard({
         </div>
 
         <div className="space-y-2">
+          {tableShowHints ? (
+            <button
+              type="button"
+              onClick={() => setPersonalShowHints((v) => !v)}
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#160e09] hover:bg-[#2a1a10] border border-amber-200/15 text-[11px] font-medium text-amber-100 transition-colors"
+            >
+              <span className="flex items-center gap-1.5">
+                {showHints ? <Eye className="w-3.5 h-3.5 text-amber-300" /> : <EyeOff className="w-3.5 h-3.5 text-amber-200/55" />}
+                Belirteçler (+1, +2)
+              </span>
+              <span className={showHints ? 'text-emerald-300 font-bold' : 'text-amber-200/55 font-bold'}>
+                {showHints ? 'Açık' : 'Kapalı'}
+              </span>
+            </button>
+          ) : (
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#160e09] border border-amber-200/10 text-[11px] text-amber-200/65">
+              <EyeOff className="w-3.5 h-3.5 shrink-0" />
+              Belirteçler masa ayarından kapalı
+            </div>
+          )}
           <p className="text-[11px] text-amber-200/55 leading-snug">
             Rakip taşları yatay, dikey veya çapraz sıkıştırarak kendi rengine çevir.
           </p>
@@ -180,21 +231,42 @@ export function ReversiBoard({
         </div>
       </div>
 
-      {/* Bottom Hint or Rematch CTA (portrait & desktop) */}
-      <div className="w-full mland:hidden flex items-center justify-between gap-2 px-3 text-xs">
+      {/* Bottom Hint Toggle or Rematch CTA (portrait & desktop) */}
+      <div className="w-full mland:hidden flex flex-wrap items-center justify-between gap-2 px-3 text-xs">
         <span className="text-amber-200/55">
           Rakip taşları yatay, dikey veya çapraz sıkıştırarak kendi rengine çevir.
         </span>
-        {state.winner !== null && (
-          <button
-            type="button"
-            onClick={onRematch}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-semibold text-sm transition-colors whitespace-nowrap"
-          >
-            <RotateCcw className="w-4 h-4" />
-            Tekrar Oyna
-          </button>
-        )}
+        <div className="flex items-center gap-2 ml-auto">
+          {tableShowHints ? (
+            <button
+              type="button"
+              onClick={() => setPersonalShowHints((v) => !v)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#24160e] hover:bg-[#342014] border border-amber-200/15 text-xs font-medium text-amber-100 transition-colors whitespace-nowrap"
+            >
+              {showHints ? (
+                <Eye className="w-3.5 h-3.5 text-amber-300" />
+              ) : (
+                <EyeOff className="w-3.5 h-3.5 text-amber-200/55" />
+              )}
+              <span>Belirteç: {showHints ? 'Açık' : 'Kapalı'}</span>
+            </button>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#21140d] border border-amber-200/10 text-[11px] text-amber-200/60 whitespace-nowrap">
+              <EyeOff className="w-3.5 h-3.5" />
+              Belirteç Kapalı
+            </span>
+          )}
+          {state.winner !== null && (
+            <button
+              type="button"
+              onClick={onRematch}
+              className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-semibold text-sm transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-4 h-4" />
+              Tekrar Oyna
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );

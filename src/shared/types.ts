@@ -158,6 +158,14 @@ export const DEFAULT_OKEY101_OPTIONS: Okey101Options = {
   okeyAtmaCarpani: true,
 };
 
+export interface ReversiOptions {
+  showMoveHints: boolean; // Tahtada +1 / +2 / +3 hamle belirteçleri
+}
+
+export const DEFAULT_REVERSI_OPTIONS: ReversiOptions = {
+  showMoveHints: true,
+};
+
 export type DrinkType = 'none' | 'tea' | 'coffee';
 
 export type AvatarAccessory = 'none' | 'glasses' | 'sunglasses' | 'beanie' | 'cap' | 'scarf';
@@ -235,6 +243,7 @@ export interface TableSession {
   scribbleArtOptions?: ScribbleArtOptions;
   diceGame?: DiceGameType;
   farkleOptions?: FarkleOptions;
+  reversiOptions?: ReversiOptions;
   state: unknown | null;
 }
 
@@ -533,6 +542,7 @@ export type ClientMessage =
       scribbleArtOptions?: Partial<ScribbleArtOptions>;
       diceGame?: DiceGameType;
       farkleOptions?: Partial<FarkleOptions>;
+      reversiOptions?: Partial<ReversiOptions>;
     }
   | {
       type: 'table:rematch';

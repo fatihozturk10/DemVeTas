@@ -14,6 +14,7 @@ import type {
   Okey101Options,
   PictionaryOptions,
   PistiOptions,
+  ReversiOptions,
   ScribbleArtOptions,
   ServerMessage,
   TableSession,
@@ -413,6 +414,7 @@ export function useCafeSocket() {
       scribbleArtOptions?: Partial<ScribbleArtOptions>;
       diceGame?: DiceGameType;
       farkleOptions?: Partial<FarkleOptions>;
+      reversiOptions?: Partial<ReversiOptions>;
     }) => {
       sound.playWoodTap(440, 0.07);
       send({ type: 'table:update_options', ...payload });

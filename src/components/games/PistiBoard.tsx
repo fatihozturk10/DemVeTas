@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { ArrowRight, RotateCcw, Sparkles } from 'lucide-react';
 import type {
@@ -14,6 +14,20 @@ interface PistiBoardProps {
   seatNames: (string | null)[];
   onAction: (action: Record<string, unknown>) => void;
   onRematch: () => void;
+}
+
+interface CaptureAnimState {
+  seq: number;
+  stage: 'land' | 'sweep';
+  seat: number;
+  playedCard: PlayingCard;
+  prevVisibleCards: PlayingCard[];
+  prevHiddenCount: number;
+  totalCount: number;
+  capturedWithJack: boolean;
+  isPisti: boolean;
+  dx: number;
+  dy: number;
 }
 
 const SUIT_SYMBOL: Record<CardSuit, string> = {
@@ -155,31 +169,146 @@ export function PistiBoard({
   onAction,
   onRematch,
 }: PistiBoardProps) {
-  const lastSoundSeqRef = useRef<number>(state.lastEvent?.seq ?? 0);
+  const lastEventSeqRef = useRef<number>(state.lastEvent?.seq ?? 0);
+  const timersRef = useRef<number[]>([]);
+  const centerPileRef = useRef<HTMLDivElement | null>(null);
+  const myHandRef = useRef<HTMLDivElement | null>(null);
+  const seatCardRefs = useRef<Record<number, HTMLDivElement | null>>({});
+
   const [pistiBanner, setPistiBanner] = useState<{ label: string; key: number } | null>(null);
+  const [captureAnim, setCaptureAnim] = useState<CaptureAnimState | null>(null);
+  const [lastPlayOrigin, setLastPlayOrigin] = useState<{
+    cardId: string;
+    dx: number;
+    dy: number;
+  } | null>(null);
+
+  const clearTimers = () => {
+    for (const t of timersRef.current) window.clearTimeout(t);
+    timersRef.current = [];
+  };
+
+  useEffect(() => () => clearTimers(), []);
 
   const isMyTurn =
     state.phase === 'playing' &&
     (practiceMode || (state.mySeat !== null && state.mySeat === state.turnSeat));
 
-  // Audio & Pişti celebration trigger on new events
-  useEffect(() => {
+  // Audio, directional card throw-in, and two-stage capture sweep choreography
+  useLayoutEffect(() => {
     const ev = state.lastEvent;
-    if (!ev || ev.seq <= lastSoundSeqRef.current) return;
-    lastSoundSeqRef.current = ev.seq;
+    if (!ev || ev.seq <= lastEventSeqRef.current) {
+      if (!ev || ev.seq < lastEventSeqRef.current) {
+        clearTimers();
+        setCaptureAnim(null);
+        lastEventSeqRef.current = ev?.seq ?? 0;
+      }
+      return;
+    }
+    lastEventSeqRef.current = ev.seq;
+    clearTimers();
 
-    if (ev.type === 'pisti' || ev.type === 'j_pisti') {
-      sound.playVictory();
-      setPistiBanner({
-        label: ev.type === 'j_pisti' ? 'VALE PİŞTİ! +20' : 'PİŞTİ! +10',
-        key: ev.seq,
+    const measureSeatOffset = (actorSeat: number): { dx: number; dy: number } => {
+      const centerEl = centerPileRef.current;
+      const targetEl =
+        actorSeat === state.mySeat
+          ? myHandRef.current
+          : seatCardRefs.current[actorSeat] ?? myHandRef.current;
+      if (centerEl && targetEl) {
+        const cRect = centerEl.getBoundingClientRect();
+        const tRect = targetEl.getBoundingClientRect();
+        return {
+          dx: tRect.left + tRect.width / 2 - (cRect.left + cRect.width / 2),
+          dy: tRect.top + tRect.height / 2 - (cRect.top + cRect.height / 2),
+        };
+      }
+      return { dx: 0, dy: actorSeat === state.mySeat ? 160 : -150 };
+    };
+
+    const isCapture =
+      ev.type === 'capture' || ev.type === 'pisti' || ev.type === 'j_pisti';
+
+    if (isCapture && ev.card) {
+      const prefersReduced =
+        typeof window !== 'undefined' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      const isPisti = ev.type === 'pisti' || ev.type === 'j_pisti';
+
+      if (prefersReduced) {
+        setCaptureAnim(null);
+        if (isPisti) {
+          sound.playVictory();
+          setPistiBanner({
+            label: ev.type === 'j_pisti' ? 'VALE PİŞTİ! +20' : 'PİŞTİ! +10',
+            key: ev.seq,
+          });
+        } else {
+          sound.playTurnChime();
+        }
+        return;
+      }
+
+      const { dx, dy } = measureSeatOffset(ev.seat);
+      const prevVisibleCards = ev.prevVisibleCards ?? [];
+      const prevHiddenCount = ev.prevHiddenCount ?? 0;
+      const totalCount = ev.capturedCount ?? prevVisibleCards.length + prevHiddenCount + 1;
+
+      // Stage 1: Throw the capturing card (Jack/Vale or matching rank) onto the center pile first
+      sound.playTileClink();
+      setCaptureAnim({
+        seq: ev.seq,
+        stage: 'land',
+        seat: ev.seat,
+        playedCard: ev.card,
+        prevVisibleCards,
+        prevHiddenCount,
+        totalCount,
+        capturedWithJack: Boolean(ev.capturedWithJack),
+        isPisti,
+        dx,
+        dy,
       });
-    } else if (ev.type === 'capture') {
-      sound.playTurnChime();
-    } else if (ev.type === 'play') {
+
+      const landHoldMs = 680;
+      const sweepDurationMs = 430;
+
+      // Stage 2: Sweep the entire center pile together toward the capturing player
+      const sweepTimer = window.setTimeout(() => {
+        if (isPisti) {
+          sound.playVictory();
+          setPistiBanner({
+            label: ev.type === 'j_pisti' ? 'VALE PİŞTİ! +20' : 'PİŞTİ! +10',
+            key: ev.seq,
+          });
+        } else {
+          sound.playTurnChime();
+        }
+        setCaptureAnim((prev) =>
+          prev && prev.seq === ev.seq ? { ...prev, stage: 'sweep' } : prev
+        );
+      }, landHoldMs);
+
+      const doneTimer = window.setTimeout(() => {
+        setCaptureAnim((prev) => (prev && prev.seq === ev.seq ? null : prev));
+      }, landHoldMs + sweepDurationMs);
+
+      timersRef.current.push(sweepTimer, doneTimer);
+      return;
+    }
+
+    setCaptureAnim(null);
+
+    if (ev.type === 'play' && ev.card) {
+      const { dx, dy } = measureSeatOffset(ev.seat);
+      setLastPlayOrigin({
+        cardId: ev.card.id,
+        dx: dx * 0.45,
+        dy: dy * 0.45,
+      });
       sound.playTileClink();
     }
-  }, [state.lastEvent]);
+  }, [state.lastEvent, state.mySeat]);
 
   // Dedicated auto-dismiss timer so subsequent moves never cancel clearing the banner
   useEffect(() => {
@@ -265,25 +394,33 @@ export function PistiBoard({
       </div>
 
       {/* Main Felt Card Arena */}
-      <div className="relative flex-1 min-h-[260px] mland:min-h-0 rounded-2xl mland:rounded-xl border-2 border-[#6a4024] overflow-hidden shadow-2xl flex flex-col justify-between p-3 sm:p-4 mland:p-1.5 bg-[#10472f]">
-        <img
-          src="/src/assets/images/felt_table_texture_1795690137339.jpg"
-          alt="Pişti çuha kart masası"
-          referrerPolicy="no-referrer"
-          className="absolute inset-0 w-full h-full object-cover scale-125 opacity-60 pointer-events-none"
-        />
-        <div className="absolute inset-0 bg-[#0d3b27]/45 pointer-events-none" />
+      <div className="relative flex-1 min-h-[260px] mland:min-h-0 rounded-2xl mland:rounded-xl border-2 border-[#6a4024] shadow-2xl flex flex-col justify-between p-3 sm:p-4 mland:p-1.5 bg-[#10472f]">
+        <div className="absolute inset-0 rounded-[inherit] overflow-hidden pointer-events-none">
+          <img
+            src="/src/assets/images/felt_table_texture_1795690137339.jpg"
+            alt="Pişti çuha kart masası"
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover scale-125 opacity-60 pointer-events-none"
+          />
+          <div className="absolute inset-0 bg-[#0d3b27]/45 pointer-events-none" />
+        </div>
 
         {/* Opponent Hands Row */}
         <div className="relative z-10 flex flex-wrap items-center justify-center gap-4 sm:gap-8 mland:gap-2">
           {opponentSeats.map((s) => {
             const count = state.handCounts[s] ?? 0;
             const isTurn = state.phase === 'playing' && state.turnSeat === s;
+            const isSweepingHere = captureAnim?.stage === 'sweep' && captureAnim.seat === s;
             return (
               <div
                 key={s}
-                className={`flex flex-col mland:flex-row items-center gap-1.5 mland:gap-2 px-3 py-1.5 mland:px-2 mland:py-0.5 rounded-xl border transition-colors ${
-                  isTurn
+                ref={(el) => {
+                  seatCardRefs.current[s] = el;
+                }}
+                className={`flex flex-col mland:flex-row items-center gap-1.5 mland:gap-2 px-3 py-1.5 mland:px-2 mland:py-0.5 rounded-xl border transition-all ${
+                  isSweepingHere
+                    ? 'bg-amber-900/70 border-amber-300 shadow-[0_0_16px_rgba(251,191,36,0.4)] scale-105'
+                    : isTurn
                     ? 'bg-[#1a110b]/85 border-amber-400/60'
                     : 'bg-[#0a2a1c]/65 border-emerald-200/12'
                 }`}
@@ -343,8 +480,91 @@ export function PistiBoard({
 
               {/* Center Discard Pile */}
               <div className="flex flex-col items-center gap-1.5 mland:gap-0.5">
-                <div className="relative w-[96px] h-[118px] sm:w-[112px] sm:h-[138px] mland:w-[70px] mland:h-[80px] flex items-center justify-center">
-                  {state.centerCount === 0 ? (
+                <div
+                  ref={centerPileRef}
+                  className="relative w-[96px] h-[118px] sm:w-[112px] sm:h-[138px] mland:w-[70px] mland:h-[80px] flex items-center justify-center"
+                >
+                  {captureAnim ? (
+                    <>
+                      {/* Empty outline stays beneath while the captured bundle lifts & sweeps away */}
+                      <div className="w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] mland:w-[54px] mland:h-[76px] rounded-xl border-2 border-dashed border-amber-200/20 bg-[#082417]/30" />
+
+                      {/* Unified Capture Bundle: Stage 1 (played card lands on top) -> Stage 2 (all cards sweep to winner) */}
+                      <motion.div
+                        key={`capture-bundle-${captureAnim.seq}`}
+                        initial={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }}
+                        animate={
+                          captureAnim.stage === 'sweep'
+                            ? {
+                                x: captureAnim.dx,
+                                y: captureAnim.dy,
+                                scale: 0.42,
+                                opacity: 0,
+                                rotate: captureAnim.dx >= 0 ? 12 : -12,
+                              }
+                            : { x: 0, y: 0, scale: 1, opacity: 1, rotate: 0 }
+                        }
+                        transition={{
+                          duration: 0.42,
+                          ease: [0.34, 0, 0.22, 1],
+                        }}
+                        className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none"
+                      >
+                        {/* Pre-capture hidden opening backs */}
+                        {Array.from({ length: captureAnim.prevHiddenCount }).map((_, i) => (
+                          <div
+                            key={`cap-hidden-${i}`}
+                            style={{
+                              transform: `translate(${(i - 1) * 4}px, ${(1 - i) * 3}px) rotate(${
+                                (i - 1) * 4
+                              }deg)`,
+                            }}
+                            className="absolute"
+                          >
+                            <CardBack />
+                          </div>
+                        ))}
+
+                        {/* Pre-capture visible cards underneath */}
+                        {captureAnim.prevVisibleCards.map((card) => (
+                          <div
+                            key={`cap-prev-${card.id}`}
+                            style={{ transform: `rotate(${cardRotation(card.id)}deg)` }}
+                            className="absolute"
+                          >
+                            <CardFace card={card} />
+                          </div>
+                        ))}
+
+                        {/* Winning card (Jack/Vale or matching rank) thrown clearly onto the top of the pile */}
+                        <motion.div
+                          key={`cap-top-${captureAnim.seq}-${captureAnim.playedCard.id}`}
+                          initial={{
+                            x: captureAnim.dx * 0.55,
+                            y: captureAnim.dy * 0.55,
+                            scale: 0.88,
+                            opacity: 0.5,
+                            rotate: cardRotation(captureAnim.playedCard.id) * 2,
+                          }}
+                          animate={{
+                            x: 0,
+                            y: 0,
+                            scale: 1.05,
+                            opacity: 1,
+                            rotate: cardRotation(captureAnim.playedCard.id),
+                          }}
+                          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                          className={`absolute rounded-xl ${
+                            captureAnim.capturedWithJack || captureAnim.isPisti
+                              ? 'ring-2 ring-amber-300 shadow-[0_0_24px_rgba(251,191,36,0.55)]'
+                              : 'ring-2 ring-emerald-300/90 shadow-[0_0_18px_rgba(52,211,153,0.4)]'
+                          }`}
+                        >
+                          <CardFace card={captureAnim.playedCard} />
+                        </motion.div>
+                      </motion.div>
+                    </>
+                  ) : state.centerCount === 0 ? (
                     <div className="w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] mland:w-[54px] mland:h-[76px] rounded-xl border-2 border-dashed border-amber-200/25 bg-[#082417]/40 flex items-center justify-center text-xs mland:text-[10px] text-emerald-100/50 text-center px-2">
                       Orta Boş
                     </div>
@@ -370,17 +590,27 @@ export function PistiBoard({
                         {visibleStack.map((card, i) => {
                           const isTop = i === visibleStack.length - 1;
                           const rot = cardRotation(card.id);
+                          const origin =
+                            isTop && lastPlayOrigin?.cardId === card.id
+                              ? lastPlayOrigin
+                              : null;
                           return (
                             <motion.div
                               key={card.id}
                               initial={
                                 isTop
-                                  ? { y: 28, scale: 0.9, opacity: 0.7, rotate: rot * 1.4 }
+                                  ? {
+                                      x: origin ? origin.dx : 0,
+                                      y: origin ? origin.dy : 28,
+                                      scale: 0.9,
+                                      opacity: 0.7,
+                                      rotate: rot * 1.6,
+                                    }
                                   : false
                               }
-                              animate={{ y: 0, scale: 1, opacity: 1, rotate: rot }}
+                              animate={{ x: 0, y: 0, scale: 1, opacity: 1, rotate: rot }}
                               exit={{ scale: 0.75, opacity: 0 }}
-                              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                              transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                               className="absolute"
                             >
                               <CardFace card={card} />
@@ -392,7 +622,11 @@ export function PistiBoard({
                   )}
                 </div>
                 <span className="text-[11px] font-mono-num text-amber-200/85">
-                  Ortada: {state.centerCount} kart
+                  {captureAnim
+                    ? captureAnim.stage === 'land'
+                      ? `Ortada: ${captureAnim.totalCount} kart`
+                      : `${captureAnim.totalCount} kart toplandı`
+                    : `Ortada: ${state.centerCount} kart`}
                 </span>
               </div>
             </div>
@@ -425,7 +659,14 @@ export function PistiBoard({
       </div>
 
       {/* Local Player's Hand */}
-      <div className="rounded-xl bg-[#1f130c]/95 border border-amber-200/15 px-3 py-2.5 mland:px-2.5 mland:py-1 shadow-2xl">
+      <div
+        ref={myHandRef}
+        className={`rounded-xl bg-[#1f130c]/95 border px-3 py-2.5 mland:px-2.5 mland:py-1 shadow-2xl transition-colors ${
+          captureAnim?.stage === 'sweep' && captureAnim.seat === state.mySeat
+            ? 'border-amber-300/75 shadow-[0_0_20px_rgba(251,191,36,0.28)]'
+            : 'border-amber-200/15'
+        }`}
+      >
         <div className="flex items-center justify-between text-xs mland:text-[11px] mb-2 mland:mb-1 px-1">
           <span className={isMyTurn ? 'text-emerald-400 font-semibold' : 'text-amber-100/70'}>
             {state.mySeat !== null ? seatLabel(state.mySeat) : 'İzleyici'}
@@ -460,7 +701,7 @@ export function PistiBoard({
       </div>
 
       {/* Elevated Front-Layer Round / Match Summary Modal */}
-      {(state.phase === 'round_finished' || state.phase === 'match_finished') && (
+      {!captureAnim && (state.phase === 'round_finished' || state.phase === 'match_finished') && (
         <div className="fixed inset-x-0 bottom-0 top-[52px] mland:top-[40px] z-50 flex items-center justify-center p-4 mland:p-2 bg-[#100906]/82 overflow-y-auto cafe-scroll">
           <motion.div
             initial={{ opacity: 0, scale: 0.94, y: 10 }}

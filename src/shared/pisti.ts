@@ -29,6 +29,10 @@ export interface PistiEvent {
   card?: PlayingCard;
   capturedCount?: number;
   bonusPoints?: number;
+  capturedWithJack?: boolean;
+  prevVisibleCards?: PlayingCard[];
+  prevHiddenCount?: number;
+  prevCenterCount?: number;
 }
 
 export interface PistiSeatBreakdown {
@@ -508,6 +512,11 @@ export function applyPistiAction(
 
   const rankLabel = `${SUIT_NAME_TR[playedCard.suit]} ${RANK_NAME_TR[playedCard.rank]}`;
 
+  const prevVisibleStart = Math.min(state.hiddenCenterCount, state.centerPile.length);
+  const prevVisibleCards = state.centerPile.slice(prevVisibleStart).slice(-3);
+  const prevHiddenCount = Math.min(state.hiddenCenterCount, 3);
+  const prevCenterCount = state.centerPile.length;
+
   if (topCard && topCard.rank === playedCard.rank) {
     // Match! Check if Pişti (exactly 1 card was on the center pile)
     const capturedBundle = [...nextCenter, playedCard];
@@ -528,6 +537,10 @@ export function applyPistiAction(
         card: playedCard,
         capturedCount: capturedBundle.length,
         bonusPoints: bonus,
+        capturedWithJack: isJackPisti,
+        prevVisibleCards,
+        prevHiddenCount,
+        prevCenterCount,
       };
       notice = isJackPisti
         ? `VALE PİŞTİ! (+20 puan) ${rankLabel} ile ortayı süpürdü!`
@@ -539,6 +552,10 @@ export function applyPistiAction(
         seat: actorSeat,
         card: playedCard,
         capturedCount: capturedBundle.length,
+        capturedWithJack: false,
+        prevVisibleCards,
+        prevHiddenCount,
+        prevCenterCount,
       };
       notice = `${rankLabel} ile ortadaki ${capturedBundle.length} kartı topladı!`;
     }
@@ -555,6 +572,10 @@ export function applyPistiAction(
       seat: actorSeat,
       card: playedCard,
       capturedCount: capturedBundle.length,
+      capturedWithJack: true,
+      prevVisibleCards,
+      prevHiddenCount,
+      prevCenterCount,
     };
     notice = `${rankLabel} ile ortadaki ${capturedBundle.length} kartı aldı!`;
   } else {
