@@ -1,3 +1,4 @@
+import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import http from 'http';
@@ -6,7 +7,6 @@ import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   CAFE_TABLES,
-  DEFAULT_ART_AUCTION_OPTIONS,
   DEFAULT_DOST_KAZIGI_OPTIONS,
   DEFAULT_EXQUISITE_CORPSE_OPTIONS,
   DEFAULT_FAKE_ARTIST_OPTIONS,
@@ -18,7 +18,6 @@ import {
   DEFAULT_TELEPHONE_OPTIONS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
-  type ArtAuctionOptions,
   type AvatarConfig,
   type CafePlayer,
   type CardGameType,
@@ -110,13 +109,6 @@ import {
   type ExquisiteCorpseFullState,
 } from './src/shared/exquisiteCorpse.ts';
 import {
-  applyArtAuctionAction,
-  createInitialArtAuctionState,
-  projectArtAuctionState,
-  tickArtAuctionState,
-  type ArtAuctionFullState,
-} from './src/shared/artAuction.ts';
-import {
   applyScribbleArtAction,
   createInitialScribbleArtState,
   projectScribbleArtState,
@@ -136,10 +128,14 @@ interface ServerRoom {
   code: string;
   players: Map<string, CafePlayer>;
   sockets: Map<string, WebSocket>;
+  sessionTokens: Map<string, string>;
+  disconnectTimers: Map<string, ReturnType<typeof setTimeout>>;
   tables: Record<string, TableSession>;
   emptySince: number | null;
 }
 
+const RECONNECT_GRACE_MS = 45_000;
+const HEARTBEAT_INTERVAL_MS = 20_000;
 const rooms = new Map<string, ServerRoom>();
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -178,8 +174,6 @@ function createInitialTables(): Record<string, TableSession> {
         def.gameType === 'pictionary' ? { ...DEFAULT_TELEPHONE_OPTIONS } : undefined,
       exquisiteCorpseOptions:
         def.gameType === 'pictionary' ? { ...DEFAULT_EXQUISITE_CORPSE_OPTIONS } : undefined,
-      artAuctionOptions:
-        def.gameType === 'pictionary' ? { ...DEFAULT_ART_AUCTION_OPTIONS } : undefined,
       scribbleArtOptions:
         def.gameType === 'pictionary' ? { ...DEFAULT_SCRIBBLE_ART_OPTIONS } : undefined,
       diceGame: def.gameType === 'dice' ? 'farkle' : undefined,
@@ -196,11 +190,36 @@ function createRoom(): ServerRoom {
     code,
     players: new Map(),
     sockets: new Map(),
+    sessionTokens: new Map(),
+    disconnectTimers: new Map(),
     tables: createInitialTables(),
     emptySince: null,
   };
   rooms.set(code, room);
   return room;
+}
+
+function clearDisconnectTimer(room: ServerRoom, playerId: string) {
+  const timer = room.disconnectTimers.get(playerId);
+  if (timer) {
+    clearTimeout(timer);
+    room.disconnectTimers.delete(playerId);
+  }
+}
+
+function finalizePlayerDeparture(room: ServerRoom, playerId: string) {
+  clearDisconnectTimer(room, playerId);
+  const player = room.players.get(playerId);
+  if (player) {
+    standUpPlayer(room, player);
+  }
+  room.players.delete(playerId);
+  room.sockets.delete(playerId);
+  room.sessionTokens.delete(playerId);
+  broadcast(room, { type: 'player:left', playerId });
+  if (room.players.size === 0) {
+    room.emptySince = Date.now();
+  }
 }
 
 function sanitizeAvatar(raw: unknown): AvatarConfig {
@@ -298,16 +317,6 @@ function projectTableForPlayer(table: TableSession, playerId: string): TableSess
         ...table,
         state: projectCorpseState(
           table.state as ExquisiteCorpseFullState,
-          seatIdx >= 0 ? seatIdx : null,
-          table.practiceMode
-        ),
-      };
-    }
-    if (table.drawingGame === 'art_auction') {
-      return {
-        ...table,
-        state: projectArtAuctionState(
-          table.state as ArtAuctionFullState,
           seatIdx >= 0 ? seatIdx : null,
           table.practiceMode
         ),
@@ -413,9 +422,6 @@ function startTableGame(table: TableSession) {
     } else if (table.drawingGame === 'exquisite_corpse') {
       const activeSeats = table.practiceMode ? [0, 1, 2] : occupiedSeats;
       table.state = createInitialCorpseState(activeSeats, table.exquisiteCorpseOptions);
-    } else if (table.drawingGame === 'art_auction') {
-      const activeSeats = table.practiceMode ? [0, 1, 2] : occupiedSeats;
-      table.state = createInitialArtAuctionState(activeSeats, table.artAuctionOptions);
     } else if (table.drawingGame === 'scribble_art') {
       const activeSeats = table.practiceMode ? [0, 1, 2] : occupiedSeats;
       table.state = createInitialScribbleArtState(activeSeats, table.scribbleArtOptions);
@@ -525,17 +531,6 @@ setInterval(() => {
         }
         continue;
       }
-      if (table.drawingGame === 'art_auction') {
-        const res = tickArtAuctionState(table.state as ArtAuctionFullState, now);
-        if (res.changed) {
-          table.state = res.state;
-          if (res.state.phase === 'match_finished') {
-            table.status = 'finished';
-          }
-          broadcastTable(room, table);
-        }
-        continue;
-      }
       if (table.drawingGame === 'scribble_art') {
         const res = tickScribbleArtState(table.state as ScribbleArtFullState, now);
         if (res.changed) {
@@ -568,13 +563,49 @@ async function startServer() {
   });
 
   const server = http.createServer(app);
-  const wss = new WebSocketServer({ server, path: '/ws' });
+  const wss = new WebSocketServer({
+    server,
+    path: '/ws',
+    maxPayload: 2 * 1024 * 1024,
+  });
+
+  // Track socket liveness for Cloud Run / mobile proxy keepalive
+  const socketAlive = new WeakMap<WebSocket, boolean>();
+  const heartbeatInterval = setInterval(() => {
+    for (const client of wss.clients) {
+      if (client.readyState !== WebSocket.OPEN) continue;
+      if (socketAlive.get(client) === false) {
+        client.terminate();
+        continue;
+      }
+      socketAlive.set(client, false);
+      try {
+        client.ping();
+      } catch {
+        // Ignore transient ping error; close handler will trigger grace period
+      }
+    }
+  }, HEARTBEAT_INTERVAL_MS);
+
+  wss.on('close', () => {
+    clearInterval(heartbeatInterval);
+  });
 
   wss.on('connection', (ws) => {
+    socketAlive.set(ws, true);
     let currentRoom: ServerRoom | null = null;
     let currentPlayerId: string | null = null;
 
+    ws.on('pong', () => {
+      socketAlive.set(ws, true);
+    });
+
+    ws.on('error', () => {
+      // Handled gracefully by close event
+    });
+
     ws.on('message', (raw) => {
+      socketAlive.set(ws, true);
       let msg: ClientMessage;
       try {
         msg = JSON.parse(raw.toString()) as ClientMessage;
@@ -582,15 +613,64 @@ async function startServer() {
         return;
       }
 
-      if (msg.type === 'room:create' || msg.type === 'room:join') {
-        // Leave previous room if already in one
+      if (msg.type === 'ping') {
+        sendMsg(ws, { type: 'pong' });
+        return;
+      }
+
+      if (msg.type === 'room:leave') {
         if (currentRoom && currentPlayerId) {
-          const prevPlayer = currentRoom.players.get(currentPlayerId);
-          if (prevPlayer) standUpPlayer(currentRoom, prevPlayer);
-          currentRoom.players.delete(currentPlayerId);
-          currentRoom.sockets.delete(currentPlayerId);
-          broadcast(currentRoom, { type: 'player:left', playerId: currentPlayerId });
-          if (currentRoom.players.size === 0) currentRoom.emptySince = Date.now();
+          finalizePlayerDeparture(currentRoom, currentPlayerId);
+          currentRoom = null;
+          currentPlayerId = null;
+        }
+        return;
+      }
+
+      if (msg.type === 'room:create' || msg.type === 'room:join') {
+        // Check seamless reconnect before creating a new player entry
+        if (msg.type === 'room:join' && msg.reconnectPlayerId && msg.sessionToken) {
+          const code = String(msg.roomCode ?? '')
+            .trim()
+            .toUpperCase()
+            .replace(/[^A-Z0-9]/g, '');
+          const targetRoom = rooms.get(code);
+          if (
+            targetRoom &&
+            targetRoom.players.has(msg.reconnectPlayerId) &&
+            targetRoom.sessionTokens.get(msg.reconnectPlayerId) === msg.sessionToken
+          ) {
+            const resumeId = msg.reconnectPlayerId;
+            clearDisconnectTimer(targetRoom, resumeId);
+            const prevSock = targetRoom.sockets.get(resumeId);
+            if (prevSock && prevSock !== ws) {
+              try {
+                prevSock.terminate();
+              } catch {
+                // Ignore
+              }
+            }
+            targetRoom.emptySince = null;
+            targetRoom.sockets.set(resumeId, ws);
+            currentRoom = targetRoom;
+            currentPlayerId = resumeId;
+
+            sendMsg(ws, {
+              type: 'room:joined',
+              playerId: resumeId,
+              sessionToken: msg.sessionToken,
+              reconnected: true,
+              snapshot: buildSnapshotForPlayer(targetRoom, resumeId),
+            });
+            return;
+          }
+        }
+
+        // Leave previous room if already in one on this socket
+        if (currentRoom && currentPlayerId) {
+          finalizePlayerDeparture(currentRoom, currentPlayerId);
+          currentRoom = null;
+          currentPlayerId = null;
         }
 
         let room: ServerRoom | undefined;
@@ -619,6 +699,7 @@ async function startServer() {
         }
 
         const playerId = `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+        const sessionToken = crypto.randomBytes(16).toString('hex');
         const spawnOffset = (room.players.size % 5) * 38 - 76;
         const player: CafePlayer = {
           id: playerId,
@@ -638,12 +719,14 @@ async function startServer() {
         room.emptySince = null;
         room.players.set(playerId, player);
         room.sockets.set(playerId, ws);
+        room.sessionTokens.set(playerId, sessionToken);
         currentRoom = room;
         currentPlayerId = playerId;
 
         sendMsg(ws, {
           type: 'room:joined',
           playerId,
+          sessionToken,
           snapshot: buildSnapshotForPlayer(room, playerId),
         });
         broadcast(room, { type: 'player:joined', player }, playerId);
@@ -869,7 +952,6 @@ async function startServer() {
             msg.drawingGame === 'fake_artist' ||
             msg.drawingGame === 'telephone' ||
             msg.drawingGame === 'exquisite_corpse' ||
-            msg.drawingGame === 'art_auction' ||
             msg.drawingGame === 'scribble_art'
           ) {
             table.drawingGame = msg.drawingGame as DrawingGameType;
@@ -964,30 +1046,6 @@ async function startServer() {
                 inc.themeMode === 'free' || inc.themeMode === 'themed'
                   ? inc.themeMode
                   : prev.themeMode,
-              invisibleInk:
-                typeof inc.invisibleInk === 'boolean' ? inc.invisibleInk : prev.invisibleInk,
-            };
-          }
-          if (msg.artAuctionOptions) {
-            const prev: ArtAuctionOptions = table.artAuctionOptions ?? {
-              ...DEFAULT_ART_AUCTION_OPTIONS,
-            };
-            const inc = msg.artAuctionOptions;
-            table.artAuctionOptions = {
-              drawSeconds:
-                inc.drawSeconds === 45 || inc.drawSeconds === 60 || inc.drawSeconds === 90
-                  ? inc.drawSeconds
-                  : prev.drawSeconds,
-              bidSeconds:
-                inc.bidSeconds === 20 || inc.bidSeconds === 30 || inc.bidSeconds === 45
-                  ? inc.bidSeconds
-                  : prev.bidSeconds,
-              startingBudget:
-                inc.startingBudget === 1000 ||
-                inc.startingBudget === 1500 ||
-                inc.startingBudget === 2000
-                  ? inc.startingBudget
-                  : prev.startingBudget,
               invisibleInk:
                 typeof inc.invisibleInk === 'boolean' ? inc.invisibleInk : prev.invisibleInk,
             };
@@ -1243,19 +1301,6 @@ async function startServer() {
             return;
           }
 
-          if (table.drawingGame === 'art_auction') {
-            const state = table.state as ArtAuctionFullState;
-            const res = applyArtAuctionAction(state, player.seatIndex, action, allowAny);
-            if (res.error) {
-              sendMsg(ws, { type: 'toast', message: res.error });
-              return;
-            }
-            table.state = res.state;
-            if (res.state.phase === 'match_finished') table.status = 'finished';
-            broadcastTable(currentRoom, table);
-            return;
-          }
-
           if (table.drawingGame === 'scribble_art') {
             const state = table.state as ScribbleArtFullState;
             const res = applyScribbleArtAction(state, player.seatIndex, action, allowAny);
@@ -1298,16 +1343,22 @@ async function startServer() {
 
     ws.on('close', () => {
       if (!currentRoom || !currentPlayerId) return;
-      const player = currentRoom.players.get(currentPlayerId);
-      if (player) {
-        standUpPlayer(currentRoom, player);
-      }
-      currentRoom.players.delete(currentPlayerId);
-      currentRoom.sockets.delete(currentPlayerId);
-      broadcast(currentRoom, { type: 'player:left', playerId: currentPlayerId });
-      if (currentRoom.players.size === 0) {
-        currentRoom.emptySince = Date.now();
-      }
+      const room = currentRoom;
+      const pid = currentPlayerId;
+      // Ignore stale socket close if the player already reconnected on a newer socket
+      if (room.sockets.get(pid) !== ws) return;
+
+      room.sockets.delete(pid);
+      clearDisconnectTimer(room, pid);
+
+      // Keep the player's seat and active game intact for 45s so brief Wi-Fi/proxy drops never kick anyone
+      const timer = setTimeout(() => {
+        room.disconnectTimers.delete(pid);
+        if (room.sockets.has(pid)) return;
+        finalizePlayerDeparture(room, pid);
+      }, RECONNECT_GRACE_MS);
+
+      room.disconnectTimers.set(pid, timer);
     });
   });
 

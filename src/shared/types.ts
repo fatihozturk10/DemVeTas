@@ -23,7 +23,6 @@ export type DrawingGameType =
   | 'fake_artist'
   | 'telephone'
   | 'exquisite_corpse'
-  | 'art_auction'
   | 'scribble_art';
 
 export const DRAWING_GAME_LABELS: Record<DrawingGameType, string> = {
@@ -31,7 +30,6 @@ export const DRAWING_GAME_LABELS: Record<DrawingGameType, string> = {
   fake_artist: 'Sahte Ressam',
   telephone: 'Kulaktan Kulağa',
   exquisite_corpse: 'Karakter Tamamla',
-  art_auction: 'Sanat Müzayedesi',
   scribble_art: 'Karalamadan Sanat',
 };
 
@@ -84,20 +82,6 @@ export interface ExquisiteCorpseOptions {
 export const DEFAULT_EXQUISITE_CORPSE_OPTIONS: ExquisiteCorpseOptions = {
   drawSeconds: 60,
   themeMode: 'themed',
-  invisibleInk: false,
-};
-
-export interface ArtAuctionOptions {
-  drawSeconds: 45 | 60 | 90;
-  bidSeconds: 20 | 30 | 45;
-  startingBudget: 1000 | 1500 | 2000;
-  invisibleInk: boolean;
-}
-
-export const DEFAULT_ART_AUCTION_OPTIONS: ArtAuctionOptions = {
-  drawSeconds: 60,
-  bidSeconds: 30,
-  startingBudget: 1000,
   invisibleInk: false,
 };
 
@@ -248,7 +232,6 @@ export interface TableSession {
   fakeArtistOptions?: FakeArtistOptions;
   telephoneOptions?: TelephoneOptions;
   exquisiteCorpseOptions?: ExquisiteCorpseOptions;
-  artAuctionOptions?: ArtAuctionOptions;
   scribbleArtOptions?: ScribbleArtOptions;
   diceGame?: DiceGameType;
   farkleOptions?: FarkleOptions;
@@ -350,7 +333,7 @@ export const CAFE_TABLES: CafeTableDef[] = [
   {
     id: 'table-pictionary-1',
     name: 'Çiz & Bil Masası',
-    subtitle: '2–6 Kişilik · 6 Farklı Çizim Oyunu',
+    subtitle: '2–6 Kişilik · 5 Farklı Çizim Oyunu',
     gameType: 'pictionary',
     x: 1085,
     y: 200,
@@ -494,6 +477,14 @@ export type ClientMessage =
       roomCode: string;
       name: string;
       avatar: AvatarConfig;
+      reconnectPlayerId?: string;
+      sessionToken?: string;
+    }
+  | {
+      type: 'room:leave';
+    }
+  | {
+      type: 'ping';
     }
   | {
       type: 'player:move';
@@ -539,7 +530,6 @@ export type ClientMessage =
       fakeArtistOptions?: Partial<FakeArtistOptions>;
       telephoneOptions?: Partial<TelephoneOptions>;
       exquisiteCorpseOptions?: Partial<ExquisiteCorpseOptions>;
-      artAuctionOptions?: Partial<ArtAuctionOptions>;
       scribbleArtOptions?: Partial<ScribbleArtOptions>;
       diceGame?: DiceGameType;
       farkleOptions?: Partial<FarkleOptions>;
@@ -556,7 +546,12 @@ export type ServerMessage =
   | {
       type: 'room:joined';
       playerId: string;
+      sessionToken: string;
+      reconnected?: boolean;
       snapshot: RoomSnapshot;
+    }
+  | {
+      type: 'pong';
     }
   | {
       type: 'room:error';

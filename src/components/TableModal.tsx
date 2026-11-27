@@ -3,7 +3,6 @@ import { Check, Copy, EyeOff, LogOut, MessageSquare, Play, SlidersHorizontal, Us
 import {
   CAFE_TABLES,
   CARD_GAME_LABELS,
-  DEFAULT_ART_AUCTION_OPTIONS,
   DEFAULT_DOST_KAZIGI_OPTIONS,
   DEFAULT_EXQUISITE_CORPSE_OPTIONS,
   DEFAULT_FAKE_ARTIST_OPTIONS,
@@ -18,7 +17,6 @@ import {
   GAME_LABELS,
   PICTIONARY_CATEGORY_LABELS,
   QUICK_CHAT_PHRASES,
-  type ArtAuctionOptions,
   type CafePlayer,
   type CardGameType,
   type DiceGameType,
@@ -46,7 +44,6 @@ import type { PictionaryClientState } from '../shared/pictionary';
 import type { FakeArtistClientState } from '../shared/fakeArtist';
 import type { TelephoneClientState } from '../shared/telephone';
 import type { ExquisiteCorpseClientState } from '../shared/exquisiteCorpse';
-import type { ArtAuctionClientState } from '../shared/artAuction';
 import type { ScribbleArtClientState } from '../shared/scribbleArt';
 import type { FarkleState } from '../shared/farkle';
 import { ChessBoard } from './games/ChessBoard';
@@ -60,7 +57,6 @@ import { PictionaryBoard } from './games/PictionaryBoard';
 import { FakeArtistBoard } from './games/FakeArtistBoard';
 import { TelephoneBoard } from './games/TelephoneBoard';
 import { ExquisiteCorpseBoard } from './games/ExquisiteCorpseBoard';
-import { ArtAuctionBoard } from './games/ArtAuctionBoard';
 import { ScribbleArtBoard } from './games/ScribbleArtBoard';
 import { FarkleBoard } from './games/FarkleBoard';
 import { sound } from '../game/sound';
@@ -84,7 +80,6 @@ interface TableModalProps {
     fakeArtistOptions?: Partial<FakeArtistOptions>;
     telephoneOptions?: Partial<TelephoneOptions>;
     exquisiteCorpseOptions?: Partial<ExquisiteCorpseOptions>;
-    artAuctionOptions?: Partial<ArtAuctionOptions>;
     scribbleArtOptions?: Partial<ScribbleArtOptions>;
     diceGame?: DiceGameType;
     farkleOptions?: Partial<FarkleOptions>;
@@ -518,7 +513,6 @@ export function TableModal({
               const faOpts = table.fakeArtistOptions ?? DEFAULT_FAKE_ARTIST_OPTIONS;
               const tpOpts = table.telephoneOptions ?? DEFAULT_TELEPHONE_OPTIONS;
               const ecOpts = table.exquisiteCorpseOptions ?? DEFAULT_EXQUISITE_CORPSE_OPTIONS;
-              const aaOpts = table.artAuctionOptions ?? DEFAULT_ART_AUCTION_OPTIONS;
               const saOpts = table.scribbleArtOptions ?? DEFAULT_SCRIBBLE_ART_OPTIONS;
               const picRounds: (1 | 2 | 3)[] = [1, 2, 3];
               const picTimes: (60 | 75 | 90)[] = [60, 75, 90];
@@ -527,8 +521,6 @@ export function TableModal({
               const faTimes: (20 | 30 | 45)[] = [20, 30, 45];
               const tpDrawTimes: (45 | 60 | 90)[] = [45, 60, 90];
               const tpWriteTimes: (30 | 45)[] = [30, 45];
-              const aaBidTimes: (20 | 30 | 45)[] = [20, 30, 45];
-              const aaBudgets: (1000 | 1500 | 2000)[] = [1000, 1500, 2000];
               const categories = Object.keys(
                 PICTIONARY_CATEGORY_LABELS
               ) as PictionaryCategory[];
@@ -987,129 +979,6 @@ export function TableModal({
                         <strong className="text-[#fbf2e4]">Karakter Tamamla:</strong> Bir kişi kafayı, sonraki sadece katlı boyun kenarını görüp gövdeyi, üçüncüsü bacakları çizer. Finalde kağıtlar açılınca absürt karakterler sergilenir!
                       </div>
                     </>
-                  ) : activeDrawingGame === 'art_auction' ? (
-                    <>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                        <div className="p-2.5 rounded-xl bg-[#150d08] border border-amber-200/12 space-y-1.5">
-                          <div className="text-xs font-semibold text-[#fbf2e4]">
-                            Çizim Süresi
-                          </div>
-                          <div className="grid grid-cols-3 gap-1">
-                            {tpDrawTimes.map((sec) => (
-                              <button
-                                key={sec}
-                                type="button"
-                                onClick={() =>
-                                  onUpdateOptions({
-                                    artAuctionOptions: { drawSeconds: sec },
-                                  })
-                                }
-                                className={`py-1 rounded-md font-mono-num text-xs font-bold transition-colors ${
-                                  aaOpts.drawSeconds === sec
-                                    ? 'bg-amber-500 text-[#180f0a]'
-                                    : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
-                                }`}
-                              >
-                                {sec}s
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="p-2.5 rounded-xl bg-[#150d08] border border-amber-200/12 space-y-1.5">
-                          <div className="text-xs font-semibold text-[#fbf2e4]">
-                            Açık Artırma
-                          </div>
-                          <div className="grid grid-cols-3 gap-1">
-                            {aaBidTimes.map((sec) => (
-                              <button
-                                key={sec}
-                                type="button"
-                                onClick={() =>
-                                  onUpdateOptions({
-                                    artAuctionOptions: { bidSeconds: sec },
-                                  })
-                                }
-                                className={`py-1 rounded-md font-mono-num text-xs font-bold transition-colors ${
-                                  aaOpts.bidSeconds === sec
-                                    ? 'bg-amber-500 text-[#180f0a]'
-                                    : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
-                                }`}
-                              >
-                                {sec}s
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="p-2.5 rounded-xl bg-[#150d08] border border-amber-200/12 space-y-1.5">
-                          <div className="text-xs font-semibold text-[#fbf2e4]">
-                            Başlangıç Bütçesi
-                          </div>
-                          <div className="grid grid-cols-3 gap-1">
-                            {aaBudgets.map((b) => (
-                              <button
-                                key={b}
-                                type="button"
-                                onClick={() =>
-                                  onUpdateOptions({
-                                    artAuctionOptions: { startingBudget: b },
-                                  })
-                                }
-                                className={`py-1 rounded-md font-mono-num text-xs font-bold transition-colors ${
-                                  aaOpts.startingBudget === b
-                                    ? 'bg-amber-500 text-[#180f0a]'
-                                    : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
-                                }`}
-                              >
-                                {b}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          onUpdateOptions({
-                            artAuctionOptions: { invisibleInk: !aaOpts.invisibleInk },
-                          })
-                        }
-                        className={`w-full flex items-center justify-between gap-2 p-2.5 rounded-xl border text-left transition-colors ${
-                          aaOpts.invisibleInk
-                            ? 'bg-violet-950/45 border-violet-400/55 hover:border-violet-300'
-                            : 'bg-[#150d08] border-amber-200/12 hover:border-amber-200/25'
-                        }`}
-                      >
-                        <div className="flex items-start gap-2 min-w-0">
-                          <EyeOff
-                            className={`w-4 h-4 shrink-0 mt-0.5 ${
-                              aaOpts.invisibleInk ? 'text-violet-300' : 'text-amber-200/50'
-                            }`}
-                          />
-                          <div className="min-w-0">
-                            <div className="text-xs font-semibold text-[#fbf2e4]">
-                              Görünmez Mürekkep Modu
-                            </div>
-                            <div className="text-[10px] text-amber-200/60 leading-snug mt-0.5">
-                              Ressamlar tablolarını kör çizer; şaheser mi facia mı olduğu müzayede salonunda ortaya çıkar!
-                            </div>
-                          </div>
-                        </div>
-                        <span
-                          className={`shrink-0 w-8 h-4.5 rounded-full flex items-center px-0.5 transition-colors ${
-                            aaOpts.invisibleInk ? 'bg-violet-500 justify-end' : 'bg-[#362418] justify-start'
-                          }`}
-                        >
-                          <span className="w-3.5 h-3.5 rounded-full bg-[#fbf2e4] shadow" />
-                        </span>
-                      </button>
-
-                      <div className="p-2.5 rounded-xl bg-[#150d08] border border-amber-200/10 text-[11px] text-amber-200/65 leading-snug">
-                        <strong className="text-[#fbf2e4]">Sanat Müzayedesi:</strong> Herkes bir eser çizip başlık koyar, ardından tablolar tek tek açık artırmaya çıkar! Her oyuncunun 1 tablo için gizli eksper ipucu vardır. Satıştan ressam %50 pay alır; finalde nakit + gerçek eser değeri en yüksek koleksiyoncu kazanır!
-                      </div>
-                    </>
                   ) : (
                     <>
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -1452,15 +1321,6 @@ export function TableModal({
           ) : table.drawingGame === 'exquisite_corpse' ? (
             <ExquisiteCorpseBoard
               state={table.state as ExquisiteCorpseClientState}
-              practiceMode={table.practiceMode}
-              seatNames={seatNames}
-              onAction={onTableAction}
-              onRematch={onRematch}
-              onReturnToLobby={onReturnToLobby}
-            />
-          ) : table.drawingGame === 'art_auction' ? (
-            <ArtAuctionBoard
-              state={table.state as ArtAuctionClientState}
               practiceMode={table.practiceMode}
               seatNames={seatNames}
               onAction={onTableAction}

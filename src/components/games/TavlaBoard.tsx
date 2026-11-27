@@ -142,13 +142,19 @@ export function TavlaBoard({
     }
   };
 
-  // Layout indices:
-  // Top left: 12..17, Top right: 18..23
-  // Bottom left: 11..6, Bottom right: 5..0
-  const topLeft = [12, 13, 14, 15, 16, 17];
-  const topRight = [18, 19, 20, 21, 22, 23];
-  const bottomLeft = [11, 10, 9, 8, 7, 6];
-  const bottomRight = [5, 4, 3, 2, 1, 0];
+  const flipped = !practiceMode && mySeat === 1;
+
+  // Layout indices (each player sees their own home board at bottom-right next to the bear-off tray
+  // and moves counter-clockwise: top-right -> top-left -> bottom-left -> bottom-right -> bear-off):
+  // Seat 0 (White, 23 -> 0): Top 12..17 | 18..23, Bottom 11..6 | 5..0
+  // Seat 1 (Dark, 0 -> 23):  Top 11..6  | 5..0,   Bottom 12..17 | 18..23
+  const topLeft = flipped ? [11, 10, 9, 8, 7, 6] : [12, 13, 14, 15, 16, 17];
+  const topRight = flipped ? [5, 4, 3, 2, 1, 0] : [18, 19, 20, 21, 22, 23];
+  const bottomLeft = flipped ? [12, 13, 14, 15, 16, 17] : [11, 10, 9, 8, 7, 6];
+  const bottomRight = flipped ? [18, 19, 20, 21, 22, 23] : [5, 4, 3, 2, 1, 0];
+
+  const topSeat: 0 | 1 = flipped ? 0 : 1;
+  const bottomSeat: 0 | 1 = flipped ? 1 : 0;
 
   const renderPoint = (idx: number, isTop: boolean) => {
     const val = state.points[idx];
@@ -294,28 +300,36 @@ export function TavlaBoard({
 
           {/* Center Bar (Kırık Pullar) */}
           <div className="w-10 sm:w-12 mland:w-8 bg-[#371e10] border-x border-[#6a3f22] flex flex-col items-center justify-center gap-3 mland:gap-1.5 py-2">
-            {/* Dark (Seat 1) Bar Checkers */}
+            {/* Opponent (Top) Bar Checkers */}
             <div className="flex flex-col items-center gap-1">
-              {state.bar[1] > 0 && (
+              {state.bar[topSeat] > 0 && (
                 <div
-                  className={`w-7 h-7 mland:w-6 mland:h-6 rounded-full bg-[#1b120d] border-2 border-amber-300/70 text-amber-100 text-xs mland:text-[10px] font-mono-num font-bold flex items-center justify-center ${
-                    effectiveSelectedFrom === -1 && state.turn === 1 ? 'ring-2 ring-amber-400' : ''
+                  className={`w-7 h-7 mland:w-6 mland:h-6 rounded-full border-2 text-xs mland:text-[10px] font-mono-num font-bold flex items-center justify-center ${
+                    topSeat === 0
+                      ? 'bg-[#faf1e1] border-amber-800 text-[#1f130c]'
+                      : 'bg-[#1b120d] border-amber-300/70 text-amber-100'
+                  } ${
+                    effectiveSelectedFrom === -1 && state.turn === topSeat ? 'ring-2 ring-amber-400' : ''
                   }`}
                 >
-                  {state.bar[1]}
+                  {state.bar[topSeat]}
                 </div>
               )}
             </div>
             <span className="text-[9px] text-amber-200/40 tracking-wider">BAR</span>
-            {/* White (Seat 0) Bar Checkers */}
+            {/* Own (Bottom) Bar Checkers */}
             <div className="flex flex-col items-center gap-1">
-              {state.bar[0] > 0 && (
+              {state.bar[bottomSeat] > 0 && (
                 <div
-                  className={`w-7 h-7 mland:w-6 mland:h-6 rounded-full bg-[#faf1e1] border-2 border-amber-800 text-[#1f130c] text-xs mland:text-[10px] font-mono-num font-bold flex items-center justify-center ${
-                    effectiveSelectedFrom === -1 && state.turn === 0 ? 'ring-2 ring-amber-400' : ''
+                  className={`w-7 h-7 mland:w-6 mland:h-6 rounded-full border-2 text-xs mland:text-[10px] font-mono-num font-bold flex items-center justify-center ${
+                    bottomSeat === 0
+                      ? 'bg-[#faf1e1] border-amber-800 text-[#1f130c]'
+                      : 'bg-[#1b120d] border-amber-300/70 text-amber-100'
+                  } ${
+                    effectiveSelectedFrom === -1 && state.turn === bottomSeat ? 'ring-2 ring-amber-400' : ''
                   }`}
                 >
-                  {state.bar[0]}
+                  {state.bar[bottomSeat]}
                 </div>
               )}
             </div>
@@ -341,18 +355,22 @@ export function TavlaBoard({
           }`}
         >
           <div className="text-center">
-            <div className="text-[10px] mland:text-[9px] text-amber-200/60">Koyu</div>
+            <div className="text-[10px] mland:text-[9px] text-amber-200/60">
+              {topSeat === 0 ? 'Beyaz' : 'Koyu'}
+            </div>
             <div className="text-sm mland:text-xs font-mono-num font-bold text-[#f5ece1]">
-              {state.borneOff[1]}
+              {state.borneOff[topSeat]}
             </div>
           </div>
           <div className="text-[10px] mland:text-[9px] font-semibold text-center text-amber-300 leading-tight">
             {canBearOffNow ? 'TOPLA' : 'PUL'}
           </div>
           <div className="text-center">
-            <div className="text-[10px] mland:text-[9px] text-amber-200/60">Beyaz</div>
+            <div className="text-[10px] mland:text-[9px] text-amber-200/60">
+              {bottomSeat === 0 ? 'Beyaz' : 'Koyu'}
+            </div>
             <div className="text-sm mland:text-xs font-mono-num font-bold text-[#f5ece1]">
-              {state.borneOff[0]}
+              {state.borneOff[bottomSeat]}
             </div>
           </div>
         </button>

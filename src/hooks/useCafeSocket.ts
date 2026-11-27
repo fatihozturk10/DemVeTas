@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
-  ArtAuctionOptions,
   AvatarConfig,
   CafePlayer,
   CardGameType,
@@ -35,8 +34,12 @@ export interface CafeSessionState {
 export function useCafeSocket() {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
+  const pingIntervalRef = useRef<number | null>(null);
+  const lastActivityAtRef = useRef<number>(Date.now());
+  const reconnectAttemptRef = useRef<number>(0);
   const pendingJoinRef = useRef<ClientMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const unmountedRef = useRef<boolean>(false);
 
   const [state, setState] = useState<CafeSessionState>({
     connected: false,
@@ -56,9 +59,22 @@ export function useCafeSocket() {
     }, 3400);
   }, []);
 
+  const stopPingLoop = useCallback(() => {
+    if (pingIntervalRef.current) {
+      window.clearInterval(pingIntervalRef.current);
+      pingIntervalRef.current = null;
+    }
+  }, []);
+
   const connect = useCallback(() => {
+    if (unmountedRef.current) return;
     if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) {
       return;
+    }
+
+    if (reconnectTimerRef.current) {
+      window.clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
     }
 
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
@@ -67,17 +83,47 @@ export function useCafeSocket() {
     wsRef.current = ws;
 
     ws.onopen = () => {
+      if (wsRef.current !== ws) {
+        ws.close();
+        return;
+      }
+      lastActivityAtRef.current = Date.now();
+      reconnectAttemptRef.current = 0;
       setState((prev) => ({ ...prev, connected: true, error: null }));
       if (pendingJoinRef.current) {
         ws.send(JSON.stringify(pendingJoinRef.current));
       }
+
+      // Send periodic keepalive pings so Cloud Run / mobile proxies never drop idle tables
+      stopPingLoop();
+      pingIntervalRef.current = window.setInterval(() => {
+        if (wsRef.current !== ws || ws.readyState !== WebSocket.OPEN) return;
+        const silentMs = Date.now() - lastActivityAtRef.current;
+        if (silentMs > 35_000) {
+          // Dead / half-open TCP socket — force reconnect immediately
+          ws.close();
+          return;
+        }
+        try {
+          ws.send(JSON.stringify({ type: 'ping' }));
+        } catch {
+          ws.close();
+        }
+      }, 15_000);
     };
 
     ws.onmessage = (event) => {
+      if (wsRef.current !== ws) return;
+      lastActivityAtRef.current = Date.now();
+
       let msg: ServerMessage;
       try {
         msg = JSON.parse(String(event.data)) as ServerMessage;
       } catch {
+        return;
+      }
+
+      if (msg.type === 'pong') {
         return;
       }
 
@@ -86,16 +132,24 @@ export function useCafeSocket() {
         for (const p of msg.snapshot.players) {
           playersMap[p.id] = p;
         }
-        // Keep room code for automatic rejoin on disconnect
-        if (pendingJoinRef.current && pendingJoinRef.current.type === 'room:create') {
+        // Preserve playerId + sessionToken for seamless in-seat resume after any network blip
+        if (
+          pendingJoinRef.current &&
+          (pendingJoinRef.current.type === 'room:create' ||
+            pendingJoinRef.current.type === 'room:join')
+        ) {
           pendingJoinRef.current = {
             type: 'room:join',
             roomCode: msg.snapshot.roomCode,
             name: pendingJoinRef.current.name,
             avatar: pendingJoinRef.current.avatar,
+            reconnectPlayerId: msg.playerId,
+            sessionToken: msg.sessionToken,
           };
         }
-        sound.playTurnChime();
+        if (!msg.reconnected) {
+          sound.playTurnChime();
+        }
         setState((prev) => ({
           ...prev,
           roomCode: msg.snapshot.roomCode,
@@ -106,7 +160,14 @@ export function useCafeSocket() {
         }));
       } else if (msg.type === 'room:error') {
         pendingJoinRef.current = null;
-        setState((prev) => ({ ...prev, error: msg.message }));
+        setState((prev) => ({
+          ...prev,
+          roomCode: null,
+          playerId: null,
+          players: {},
+          tables: {},
+          error: msg.message,
+        }));
       } else if (msg.type === 'player:joined') {
         setState((prev) => {
           if (prev.players[msg.player.id]) return prev;
@@ -163,23 +224,59 @@ export function useCafeSocket() {
       }
     };
 
+    ws.onerror = () => {
+      // onclose handles cleanup and reconnect
+    };
+
     ws.onclose = () => {
+      if (wsRef.current !== ws) return;
+      wsRef.current = null;
+      stopPingLoop();
       setState((prev) => ({ ...prev, connected: false }));
+      if (unmountedRef.current) return;
+
+      const attempt = reconnectAttemptRef.current++;
+      const delay = Math.min(3000, 600 + attempt * 600);
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       reconnectTimerRef.current = window.setTimeout(() => {
         connect();
-      }, 1500);
+      }, delay);
     };
-  }, [showToast]);
+  }, [showToast, stopPingLoop]);
 
   useEffect(() => {
+    unmountedRef.current = false;
     connect();
+
+    const handleWakeUp = () => {
+      if (document.visibilityState === 'hidden') return;
+      const ws = wsRef.current;
+      if (!ws || ws.readyState === WebSocket.CLOSED || ws.readyState === WebSocket.CLOSING) {
+        reconnectAttemptRef.current = 0;
+        connect();
+      } else if (ws.readyState === WebSocket.OPEN) {
+        // Verify connection immediately when returning from background tab / phone lock
+        try {
+          ws.send(JSON.stringify({ type: 'ping' }));
+        } catch {
+          ws.close();
+        }
+      }
+    };
+
+    window.addEventListener('online', handleWakeUp);
+    document.addEventListener('visibilitychange', handleWakeUp);
+
     return () => {
+      unmountedRef.current = true;
+      window.removeEventListener('online', handleWakeUp);
+      document.removeEventListener('visibilitychange', handleWakeUp);
+      stopPingLoop();
       if (reconnectTimerRef.current) window.clearTimeout(reconnectTimerRef.current);
       if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
       wsRef.current?.close();
     };
-  }, [connect]);
+  }, [connect, stopPingLoop]);
 
   const send = useCallback((msg: ClientMessage) => {
     if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -230,16 +327,22 @@ export function useCafeSocket() {
 
   const leaveRoom = useCallback(() => {
     pendingJoinRef.current = null;
-    wsRef.current?.close();
-    setState({
-      connected: false,
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      try {
+        wsRef.current.send(JSON.stringify({ type: 'room:leave' }));
+      } catch {
+        // Ignore
+      }
+    }
+    setState((prev) => ({
+      connected: prev.connected,
       roomCode: null,
       playerId: null,
       players: {},
       tables: {},
       error: null,
       toast: null,
-    });
+    }));
   }, []);
 
   const sendMove = useCallback(
@@ -307,7 +410,6 @@ export function useCafeSocket() {
       fakeArtistOptions?: Partial<FakeArtistOptions>;
       telephoneOptions?: Partial<TelephoneOptions>;
       exquisiteCorpseOptions?: Partial<ExquisiteCorpseOptions>;
-      artAuctionOptions?: Partial<ArtAuctionOptions>;
       scribbleArtOptions?: Partial<ScribbleArtOptions>;
       diceGame?: DiceGameType;
       farkleOptions?: Partial<FarkleOptions>;
