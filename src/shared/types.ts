@@ -5,7 +5,8 @@ export type GameType =
   | 'mangala'
   | 'reversi'
   | 'cards'
-  | 'pictionary';
+  | 'pictionary'
+  | 'dice';
 
 export type PictionaryCategory = 'all' | 'daily' | 'animals' | 'food' | 'places';
 
@@ -17,16 +18,101 @@ export const PICTIONARY_CATEGORY_LABELS: Record<PictionaryCategory, string> = {
   places: 'Mekân & Doğa',
 };
 
+export type DrawingGameType =
+  | 'pictionary'
+  | 'fake_artist'
+  | 'telephone'
+  | 'exquisite_corpse'
+  | 'art_auction'
+  | 'scribble_art';
+
+export const DRAWING_GAME_LABELS: Record<DrawingGameType, string> = {
+  pictionary: 'Çiz & Bil',
+  fake_artist: 'Sahte Ressam',
+  telephone: 'Kulaktan Kulağa',
+  exquisite_corpse: 'Karakter Tamamla',
+  art_auction: 'Sanat Müzayedesi',
+  scribble_art: 'Karalamadan Sanat',
+};
+
 export interface PictionaryOptions {
   roundsPerPlayer: 1 | 2 | 3;
   drawSeconds: 60 | 75 | 90;
   category: PictionaryCategory;
+  invisibleInk: boolean;
 }
 
 export const DEFAULT_PICTIONARY_OPTIONS: PictionaryOptions = {
   roundsPerPlayer: 2,
   drawSeconds: 75,
   category: 'all',
+  invisibleInk: false,
+};
+
+export interface FakeArtistOptions {
+  totalRounds: 1 | 3 | 5;
+  strokesPerPlayer: 2 | 3;
+  strokeSeconds: 20 | 30 | 45;
+  category: PictionaryCategory;
+}
+
+export const DEFAULT_FAKE_ARTIST_OPTIONS: FakeArtistOptions = {
+  totalRounds: 3,
+  strokesPerPlayer: 2,
+  strokeSeconds: 30,
+  category: 'all',
+};
+
+export interface TelephoneOptions {
+  drawSeconds: 45 | 60 | 90;
+  writeSeconds: 30 | 45;
+  invisibleInk: boolean;
+}
+
+export const DEFAULT_TELEPHONE_OPTIONS: TelephoneOptions = {
+  drawSeconds: 60,
+  writeSeconds: 30,
+  invisibleInk: false,
+};
+
+export interface ExquisiteCorpseOptions {
+  drawSeconds: 45 | 60 | 90;
+  themeMode: 'free' | 'themed';
+  invisibleInk: boolean;
+}
+
+export const DEFAULT_EXQUISITE_CORPSE_OPTIONS: ExquisiteCorpseOptions = {
+  drawSeconds: 60,
+  themeMode: 'themed',
+  invisibleInk: false,
+};
+
+export interface ArtAuctionOptions {
+  drawSeconds: 45 | 60 | 90;
+  bidSeconds: 20 | 30 | 45;
+  startingBudget: 1000 | 1500 | 2000;
+  invisibleInk: boolean;
+}
+
+export const DEFAULT_ART_AUCTION_OPTIONS: ArtAuctionOptions = {
+  drawSeconds: 60,
+  bidSeconds: 30,
+  startingBudget: 1000,
+  invisibleInk: false,
+};
+
+export interface ScribbleArtOptions {
+  totalRounds: 1 | 2 | 3;
+  drawSeconds: 45 | 60 | 90;
+  scribbleSource: 'shared' | 'players';
+  invisibleInk: boolean;
+}
+
+export const DEFAULT_SCRIBBLE_ART_OPTIONS: ScribbleArtOptions = {
+  totalRounds: 2,
+  drawSeconds: 60,
+  scribbleSource: 'shared',
+  invisibleInk: false,
 };
 
 export type CardGameType = 'pisti' | 'dost_kazigi'; // Future: | 'poker' | 'batak' | 'papaz_kacti'
@@ -34,6 +120,22 @@ export type CardGameType = 'pisti' | 'dost_kazigi'; // Future: | 'poker' | 'bata
 export const CARD_GAME_LABELS: Record<CardGameType, string> = {
   pisti: 'Pişti',
   dost_kazigi: 'Dost Kazığı',
+};
+
+export type DiceGameType = 'farkle'; // Future: | 'yatzy' | 'liars_dice'
+
+export const DICE_GAME_LABELS: Record<DiceGameType, string> = {
+  farkle: 'Farkle',
+};
+
+export interface FarkleOptions {
+  targetScore: 5000 | 10000;
+  entryThreshold: 0 | 500;
+}
+
+export const DEFAULT_FARKLE_OPTIONS: FarkleOptions = {
+  targetScore: 10000,
+  entryThreshold: 500,
 };
 
 export interface PistiOptions {
@@ -141,7 +243,15 @@ export interface TableSession {
   cardGame?: CardGameType;
   pistiOptions?: PistiOptions;
   dostKazigiOptions?: DostKazigiOptions;
+  drawingGame?: DrawingGameType;
   pictionaryOptions?: PictionaryOptions;
+  fakeArtistOptions?: FakeArtistOptions;
+  telephoneOptions?: TelephoneOptions;
+  exquisiteCorpseOptions?: ExquisiteCorpseOptions;
+  artAuctionOptions?: ArtAuctionOptions;
+  scribbleArtOptions?: ScribbleArtOptions;
+  diceGame?: DiceGameType;
+  farkleOptions?: FarkleOptions;
   state: unknown | null;
 }
 
@@ -240,7 +350,7 @@ export const CAFE_TABLES: CafeTableDef[] = [
   {
     id: 'table-pictionary-1',
     name: 'Çiz & Bil Masası',
-    subtitle: '2–6 Kişilik · Resim Çiz & Tahmin Et',
+    subtitle: '2–6 Kişilik · 6 Farklı Çizim Oyunu',
     gameType: 'pictionary',
     x: 1085,
     y: 200,
@@ -289,6 +399,24 @@ export const CAFE_TABLES: CafeTableDef[] = [
       { index: 1, dx: 0, dy: -76, facing: Math.PI / 2, label: 'Beyaz Taş' },
     ],
   },
+  {
+    id: 'table-dice-1',
+    name: 'Zar Masası',
+    subtitle: '2–4 Kişilik · Farkle',
+    gameType: 'dice',
+    x: 495,
+    y: 565,
+    width: 146,
+    height: 108,
+    minPlayers: 2,
+    maxPlayers: 4,
+    seats: [
+      { index: 0, dx: 0, dy: 74, facing: -Math.PI / 2, label: 'Güney' },
+      { index: 1, dx: 94, dy: 0, facing: Math.PI, label: 'Doğu' },
+      { index: 2, dx: 0, dy: -74, facing: Math.PI / 2, label: 'Kuzey' },
+      { index: 3, dx: -94, dy: 0, facing: 0, label: 'Batı' },
+    ],
+  },
 ];
 
 export const CAFE_OBSTACLES: ObstacleRect[] = [
@@ -326,6 +454,7 @@ export const GAME_LABELS: Record<GameType, string> = {
   reversi: 'Reversi',
   cards: 'Kart Oyunları',
   pictionary: 'Çiz & Bil',
+  dice: 'Zar Oyunları',
 };
 
 export const JACKET_COLORS = [
@@ -405,7 +534,15 @@ export type ClientMessage =
       cardGame?: CardGameType;
       pistiOptions?: Partial<PistiOptions>;
       dostKazigiOptions?: Partial<DostKazigiOptions>;
+      drawingGame?: DrawingGameType;
       pictionaryOptions?: Partial<PictionaryOptions>;
+      fakeArtistOptions?: Partial<FakeArtistOptions>;
+      telephoneOptions?: Partial<TelephoneOptions>;
+      exquisiteCorpseOptions?: Partial<ExquisiteCorpseOptions>;
+      artAuctionOptions?: Partial<ArtAuctionOptions>;
+      scribbleArtOptions?: Partial<ScribbleArtOptions>;
+      diceGame?: DiceGameType;
+      farkleOptions?: Partial<FarkleOptions>;
     }
   | {
       type: 'table:rematch';

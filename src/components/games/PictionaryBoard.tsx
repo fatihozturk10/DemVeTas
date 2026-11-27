@@ -4,6 +4,7 @@ import {
   Clock,
   Eraser,
   Eye,
+  EyeOff,
   Paintbrush,
   Send,
   SlidersHorizontal,
@@ -121,6 +122,9 @@ export function PictionaryBoard({
 
   const effectiveIsDrawer = practiceMode ? practiceRole === 'drawer' : state.isDrawer;
   const canDraw = state.phase === 'drawing' && effectiveIsDrawer;
+  const hideStrokesForDrawer = Boolean(
+    state.options.invisibleInk && state.phase === 'drawing' && effectiveIsDrawer
+  );
 
   const guesserSeat =
     practiceMode && !effectiveIsDrawer
@@ -223,16 +227,33 @@ export function PictionaryBoard({
     ctx.stroke();
 
     const active = activeStrokeRef.current;
-    for (const s of state.strokes) {
-      if (active && s.id === active.id) continue;
-      renderStroke(ctx, s, cssW, cssH);
-    }
-    if (active) {
-      renderStroke(ctx, active, cssW, cssH);
+    if (hideStrokesForDrawer) {
+      // Invisible Ink: drawer cannot see strokes, only a subtle live pen-tip halo while dragging
+      if (active && active.points.length > 0) {
+        const tip = active.points[active.points.length - 1];
+        const tipR = Math.max(6, ((active.size / 1000) * cssW) * 0.85);
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(tip[0] * cssW, tip[1] * cssH, tipR, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(124, 58, 237, 0.14)';
+        ctx.fill();
+        ctx.lineWidth = 1.75;
+        ctx.strokeStyle = 'rgba(124, 58, 237, 0.55)';
+        ctx.stroke();
+        ctx.restore();
+      }
+    } else {
+      for (const s of state.strokes) {
+        if (active && s.id === active.id) continue;
+        renderStroke(ctx, s, cssW, cssH);
+      }
+      if (active) {
+        renderStroke(ctx, active, cssW, cssH);
+      }
     }
 
     ctx.restore();
-  }, [state.strokes]);
+  }, [state.strokes, hideStrokesForDrawer]);
 
   useEffect(() => {
     redrawCanvas();
@@ -360,24 +381,24 @@ export function PictionaryBoard({
   const isUrgent = state.phase === 'drawing' && secondsLeft > 0 && secondsLeft <= 15;
 
   return (
-    <div className="w-full max-w-5xl mx-auto flex flex-col gap-3">
+    <div className="w-full max-w-5xl mland:max-w-full mland:h-full mx-auto flex flex-col gap-3 mland:gap-1.5">
       {/* Top Status & Word Strip */}
-      <div className="bg-[#1e130c] border border-amber-200/15 rounded-2xl px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="text-xs font-semibold text-amber-200/75 whitespace-nowrap">
+      <div className="bg-[#1e130c] border border-amber-200/15 rounded-2xl mland:rounded-xl px-3.5 py-2.5 mland:px-2.5 mland:py-1 flex flex-wrap items-center justify-between gap-2.5 mland:gap-2 shrink-0">
+        <div className="flex items-center gap-3 mland:gap-2 min-w-0">
+          <div className="text-xs mland:text-[11px] font-semibold text-amber-200/75 whitespace-nowrap">
             Tur <span className="font-mono-num text-[#fbf2e4]">{state.round}/{state.options.roundsPerPlayer}</span>
           </div>
 
           <div
-            className={`flex items-center gap-1.5 font-mono-num text-sm font-bold whitespace-nowrap ${
+            className={`flex items-center gap-1.5 font-mono-num text-sm mland:text-xs font-bold whitespace-nowrap ${
               isUrgent ? 'text-red-400 animate-pulse' : 'text-amber-300'
             }`}
           >
-            <Clock className="w-4 h-4" />
+            <Clock className="w-4 h-4 mland:w-3.5 mland:h-3.5" />
             {secondsLeft} sn
           </div>
 
-          <div className="hidden sm:flex items-center gap-1.5 text-xs text-amber-200/75 truncate">
+          <div className="hidden sm:flex items-center gap-1.5 text-xs mland:text-[11px] text-amber-200/75 truncate">
             <Paintbrush className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             <span className="truncate">
               Çizer: <strong className="text-[#fbf2e4]">{seatLabel(state.drawerSeat)}</strong>
@@ -388,7 +409,7 @@ export function PictionaryBoard({
         {/* Center Word / Masked Hint Display */}
         <div className="flex items-center gap-2 mx-auto sm:mx-0">
           {state.phase === 'choosing' ? (
-            <span className="text-xs sm:text-sm font-semibold text-amber-300">
+            <span className="text-xs sm:text-sm mland:text-xs font-semibold text-amber-300">
               {effectiveIsDrawer
                 ? 'Çizeceğin kelimeyi seç'
                 : `${seatLabel(state.drawerSeat)} kelime seçiyor...`}
@@ -398,17 +419,17 @@ export function PictionaryBoard({
               <span className="text-[11px] uppercase tracking-wider text-amber-200/55">
                 Kelimen:
               </span>
-              <span className="font-display text-base sm:text-lg font-bold tracking-wide text-amber-300">
+              <span className="font-display text-base sm:text-lg mland:text-sm font-bold tracking-wide text-amber-300">
                 {state.secretWord}
               </span>
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <span className="font-mono-num text-sm sm:text-base font-bold tracking-[0.18em] text-[#fbf2e4] whitespace-pre">
+              <span className="font-mono-num text-sm sm:text-base mland:text-xs font-bold tracking-[0.18em] text-[#fbf2e4] whitespace-pre">
                 {state.maskedWord}
               </span>
               {state.wordLength > 0 && (
-                <span className="text-[11px] text-amber-200/55 font-mono-num whitespace-nowrap">
+                <span className="text-[11px] mland:text-[10px] text-amber-200/55 font-mono-num whitespace-nowrap">
                   ({state.wordLength} harf)
                 </span>
               )}
@@ -422,7 +443,7 @@ export function PictionaryBoard({
             <button
               type="button"
               onClick={() => setPracticeRole('drawer')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+              className={`flex items-center gap-1 px-2.5 py-1 mland:px-2 mland:py-0.5 rounded-md text-[11px] font-semibold transition-colors ${
                 practiceRole === 'drawer'
                   ? 'bg-amber-600 text-[#180f0a]'
                   : 'text-amber-100/70 hover:text-amber-100'
@@ -434,7 +455,7 @@ export function PictionaryBoard({
             <button
               type="button"
               onClick={() => setPracticeRole('guesser')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+              className={`flex items-center gap-1 px-2.5 py-1 mland:px-2 mland:py-0.5 rounded-md text-[11px] font-semibold transition-colors ${
                 practiceRole === 'guesser'
                   ? 'bg-amber-600 text-[#180f0a]'
                   : 'text-amber-100/70 hover:text-amber-100'
@@ -448,7 +469,7 @@ export function PictionaryBoard({
       </div>
 
       {/* Compact Player Scores Strip */}
-      <div className="flex flex-wrap items-center gap-2 px-1">
+      <div className="flex flex-wrap mland:flex-nowrap mland:overflow-x-auto cafe-scroll items-center gap-2 mland:gap-1.5 px-1 shrink-0">
         {state.activeSeats.map((seat) => {
           const isCurrentDrawer = seat === state.drawerSeat;
           const hasGuessed = state.guessedSeats.includes(seat);
@@ -456,7 +477,7 @@ export function PictionaryBoard({
           return (
             <div
               key={seat}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs ${
+              className={`flex items-center gap-2 mland:gap-1.5 px-3 py-1.5 mland:px-2 mland:py-0.5 rounded-xl mland:rounded-lg border text-xs mland:text-[11px] shrink-0 ${
                 isCurrentDrawer
                   ? 'bg-[#2f1d11] border-amber-400/55 text-[#fbf2e4]'
                   : hasGuessed
@@ -465,9 +486,9 @@ export function PictionaryBoard({
               }`}
             >
               {isCurrentDrawer ? (
-                <Paintbrush className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <Paintbrush className="w-3.5 h-3.5 mland:w-3 mland:h-3 text-amber-400 shrink-0" />
               ) : hasGuessed ? (
-                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                <Check className="w-3.5 h-3.5 mland:w-3 mland:h-3 text-emerald-400 shrink-0" />
               ) : null}
               <span className="font-semibold truncate max-w-[110px]">{seatLabel(seat)}</span>
               <span className="font-mono-num font-bold text-amber-300">{score}p</span>
@@ -477,13 +498,13 @@ export function PictionaryBoard({
       </div>
 
       {/* Main 2-Column Workspace: Sketchbook Canvas + Live Guess Feed */}
-      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_285px] gap-3 items-stretch">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_285px] mland:grid-cols-[minmax(0,1fr)_225px] mland:flex-1 mland:min-h-0 gap-3 mland:gap-2 items-stretch">
         {/* Left: Easel-Framed Sketchbook Canvas & Drawing Tools */}
-        <div className="flex flex-col gap-2.5">
-          <div className="p-2 sm:p-2.5 rounded-2xl bg-gradient-to-b from-[#5a351d] to-[#3b2111] border border-amber-300/25 shadow-2xl">
+        <div className="flex flex-col gap-2.5 mland:gap-1.5 mland:min-h-0">
+          <div className="p-2 sm:p-2.5 mland:p-1.5 mland:flex-1 mland:min-h-0 mland:flex mland:flex-col rounded-2xl mland:rounded-xl bg-gradient-to-b from-[#5a351d] to-[#3b2111] border border-amber-300/25 shadow-2xl">
             <div
               ref={canvasBoxRef}
-              className="relative w-full aspect-[16/10] rounded-xl overflow-hidden shadow-inner bg-[#fffdf8]"
+              className="relative w-full aspect-[16/10] mland:aspect-auto mland:flex-1 mland:min-h-0 rounded-xl mland:rounded-lg overflow-hidden shadow-inner bg-[#fffdf8]"
             >
               <canvas
                 ref={canvasRef}
@@ -499,6 +520,28 @@ export function PictionaryBoard({
                     : 'cursor-default'
                 }`}
               />
+
+              {/* Invisible Ink Active Indicator for Drawer */}
+              {hideStrokesForDrawer && (
+                <>
+                  <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-950/85 border border-violet-400/50 text-[11px] font-semibold text-violet-100 shadow">
+                    <EyeOff className="w-3.5 h-3.5 text-violet-300" />
+                    <span>Görünmez Mürekkep</span>
+                    {state.strokes.length > 0 && (
+                      <span className="font-mono-num text-violet-300">
+                        · {state.strokes.length} çizgi
+                      </span>
+                    )}
+                  </div>
+                  {state.strokes.length === 0 && !activeStrokeRef.current && (
+                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
+                      <div className="px-4 py-2 rounded-xl bg-violet-950/80 border border-violet-400/40 text-violet-100 text-xs font-medium text-center shadow">
+                        Görünmez Mürekkep aktif! Çizdiklerini sadece tahmin edenler görebilir.
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
 
               {/* Choosing Word Overlay inside Canvas */}
               {state.phase === 'choosing' && (
@@ -548,9 +591,9 @@ export function PictionaryBoard({
 
           {/* Drawing Toolbar (visible to active drawer during drawing phase) */}
           {canDraw && (
-            <div className="bg-[#1e130c] border border-amber-200/15 rounded-2xl px-3 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            <div className="bg-[#1e130c] border border-amber-200/15 rounded-2xl mland:rounded-xl px-3 py-2.5 mland:px-2 mland:py-1 flex flex-wrap mland:flex-nowrap mland:overflow-x-auto cafe-scroll items-center justify-between gap-2.5 mland:gap-1.5 shrink-0">
               {/* 10 Color Swatches */}
-              <div className="flex flex-wrap items-center gap-1.5">
+              <div className="flex flex-wrap mland:flex-nowrap items-center gap-1.5 mland:gap-1 shrink-0">
                 {PALETTE.map((item) => {
                   const selected = !eraserMode && brushColor === item.color;
                   return (
@@ -563,7 +606,7 @@ export function PictionaryBoard({
                         setEraserMode(false);
                         setBrushColor(item.color);
                       }}
-                      className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full border-2 transition-transform ${
+                      className={`w-6 h-6 sm:w-7 sm:h-7 mland:w-5 mland:h-5 rounded-full border-2 transition-transform shrink-0 ${
                         selected
                           ? 'border-amber-300 scale-115 shadow-md'
                           : 'border-amber-100/20 hover:scale-105'
@@ -575,15 +618,15 @@ export function PictionaryBoard({
               </div>
 
               {/* Brush Sizes + Eraser + Undo + Clear */}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <div className="flex items-center gap-1 p-1 rounded-xl bg-[#130c08] border border-amber-200/10">
+              <div className="flex flex-wrap mland:flex-nowrap items-center gap-1.5 mland:gap-1 shrink-0">
+                <div className="flex items-center gap-1 p-1 mland:p-0.5 rounded-xl bg-[#130c08] border border-amber-200/10">
                   {BRUSH_SIZES.map((b) => (
                     <button
                       key={b.size}
                       type="button"
                       title={b.label}
                       onClick={() => setBrushSize(b.size)}
-                      className={`w-7 h-7 rounded-lg flex items-center justify-center transition-colors ${
+                      className={`w-7 h-7 mland:w-6 mland:h-6 rounded-lg flex items-center justify-center transition-colors ${
                         brushSize === b.size
                           ? 'bg-amber-600 text-[#180f0a]'
                           : 'text-amber-100/75 hover:bg-[#2a1a10]'
@@ -604,14 +647,14 @@ export function PictionaryBoard({
                     sound.playWoodTap(380, 0.05);
                     setEraserMode((v) => !v);
                   }}
-                  className={`flex items-center gap-1 px-2.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors ${
+                  className={`flex items-center gap-1 px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-xl mland:rounded-lg border text-xs mland:text-[11px] font-semibold transition-colors whitespace-nowrap ${
                     eraserMode
                       ? 'bg-amber-500 text-[#180f0a] border-amber-300'
                       : 'bg-[#2a1a10] text-amber-100 border-amber-200/15 hover:bg-[#3a2417]'
                   }`}
                 >
                   <Eraser className="w-3.5 h-3.5" />
-                  Silgi
+                  <span className="mland:hidden">Silgi</span>
                 </button>
 
                 <button
@@ -621,10 +664,11 @@ export function PictionaryBoard({
                     sound.playWoodTap(320, 0.05);
                     onAction({ kind: 'undo' });
                   }}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#2a1a10] hover:bg-[#3a2417] disabled:opacity-40 border border-amber-200/15 text-xs font-semibold text-amber-100 transition-colors"
+                  title="Geri Al"
+                  className="flex items-center gap-1 px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-xl mland:rounded-lg bg-[#2a1a10] hover:bg-[#3a2417] disabled:opacity-40 border border-amber-200/15 text-xs mland:text-[11px] font-semibold text-amber-100 transition-colors whitespace-nowrap"
                 >
                   <Undo2 className="w-3.5 h-3.5" />
-                  Geri Al
+                  <span className="mland:hidden">Geri Al</span>
                 </button>
 
                 <button
@@ -634,10 +678,11 @@ export function PictionaryBoard({
                     sound.playWoodTap(260, 0.06);
                     onAction({ kind: 'clear' });
                   }}
-                  className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#341914] hover:bg-red-900/60 disabled:opacity-40 border border-red-400/20 text-xs font-semibold text-red-100 transition-colors"
+                  title="Temizle"
+                  className="flex items-center gap-1 px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-xl mland:rounded-lg bg-[#341914] hover:bg-red-900/60 disabled:opacity-40 border border-red-400/20 text-xs mland:text-[11px] font-semibold text-red-100 transition-colors whitespace-nowrap"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  Temizle
+                  <span className="mland:hidden">Temizle</span>
                 </button>
               </div>
             </div>
@@ -645,8 +690,8 @@ export function PictionaryBoard({
         </div>
 
         {/* Right: Live Guess Feed & Input */}
-        <div className="bg-[#1b110b] border border-amber-200/15 rounded-2xl flex flex-col h-[260px] lg:h-auto lg:min-h-[380px] overflow-hidden">
-          <div className="px-3.5 py-2.5 border-b border-amber-200/10 flex items-center justify-between">
+        <div className="bg-[#1b110b] border border-amber-200/15 rounded-2xl mland:rounded-xl flex flex-col h-[260px] lg:h-auto lg:min-h-[380px] mland:h-full mland:min-h-0 overflow-hidden">
+          <div className="px-3.5 py-2.5 mland:px-2.5 mland:py-1.5 border-b border-amber-200/10 flex items-center justify-between shrink-0">
             <span className="text-xs font-bold text-amber-200/90">Tahminler</span>
             <span className="text-[11px] text-amber-200/50">
               {state.guessedSeats.length}/{Math.max(1, state.activeSeats.length - 1)} bildi
@@ -745,8 +790,8 @@ export function PictionaryBoard({
 
       {/* Turn Summary / Match Finished Front-Layer Overlay */}
       {(state.phase === 'turn_summary' || state.phase === 'match_finished') && (
-        <div className="fixed inset-x-0 bottom-0 top-[52px] z-50 bg-[#120b07]/85 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-md bg-[#1e130c] border border-amber-300/30 rounded-2xl p-5 sm:p-6 shadow-2xl space-y-4 text-center">
+        <div className="fixed inset-x-0 bottom-0 top-[52px] mland:top-[40px] z-50 bg-[#120b07]/85 backdrop-blur-sm flex items-center justify-center p-4 mland:p-2">
+          <div className="w-full max-w-md mland:max-h-full mland:overflow-y-auto cafe-scroll bg-[#1e130c] border border-amber-300/30 rounded-2xl p-5 sm:p-6 mland:p-3.5 shadow-2xl space-y-4 mland:space-y-2.5 text-center">
             <div className="space-y-1">
               {state.phase === 'match_finished' ? (
                 <div className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-400/40 text-amber-300 mx-auto mb-1">

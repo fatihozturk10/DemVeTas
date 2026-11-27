@@ -63,7 +63,7 @@ const PEBBLE_OFFSETS: [number, number][] = [
 function PebbleCluster({ count }: { count: number }) {
   const shown = Math.min(count, 12);
   return (
-    <div className="relative w-12 h-12 pointer-events-none">
+    <div className="relative w-12 h-12 mland:scale-75 pointer-events-none">
       {Array.from({ length: shown }).map((_, i) => {
         const [ox, oy] = PEBBLE_OFFSETS[i % PEBBLE_OFFSETS.length];
         return (
@@ -401,44 +401,49 @@ export function MangalaBoard({
   };
 
   return (
-    <div className="flex flex-col items-center justify-center gap-4 w-full h-full max-w-4xl mx-auto px-2 py-2">
-      {/* Turn & Event Banner */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 rounded-xl bg-[#21140d]/95 border border-amber-200/12">
-        <div className="text-sm font-semibold text-[#f7ebd9]">
+    <div className="flex flex-col items-center justify-center gap-4 mland:gap-1.5 w-full h-full max-w-4xl mx-auto px-2 py-2 mland:py-0">
+      {/* Turn & Event Banner (fixed single-line height so board never shifts) */}
+      <div className="w-full h-11 mland:h-8 shrink-0 flex flex-nowrap items-center justify-between gap-2 px-4 mland:px-3 rounded-xl bg-[#21140d]/95 border border-amber-200/12">
+        <div
+          className="min-w-0 flex-1 text-sm mland:text-xs font-semibold text-[#f7ebd9] truncate"
+          title={isAnimating ? 'Taşlar dağıtılıyor...' : state.notice}
+        >
           {isAnimating ? 'Taşlar dağıtılıyor...' : state.notice}
         </div>
-        <div className="text-xs text-amber-200/65 font-mono-num">
+        <div className="shrink-0 text-xs mland:text-[11px] text-amber-200/65 font-mono-num whitespace-nowrap">
           {p0Name}: {displayPits[6]} · {p1Name}: {displayPits[13]}
         </div>
       </div>
 
       {/* Top Owner Label */}
-      <div className="w-full flex items-center justify-between px-4 text-xs">
+      <div className="w-full h-5 mland:h-4 shrink-0 flex flex-nowrap items-center justify-between gap-2 px-4 mland:px-2 text-xs mland:text-[11px]">
         <span
-          className={
+          className={`min-w-0 truncate ${
             state.turn === topPlayer && state.winner === null && !isAnimating
               ? 'text-amber-300 font-semibold'
               : 'text-amber-100/60'
-          }
+          }`}
         >
           {topName}{' '}
           {state.turn === topPlayer && state.winner === null && !isAnimating
             ? '· Hamle Sırası'
             : ''}
         </span>
-        <span className="text-amber-200/45">← Saat yönünün tersine dağıtılır</span>
+        <span className="shrink-0 text-amber-200/45 whitespace-nowrap">
+          ← Saat yönünün tersine dağıtılır
+        </span>
       </div>
 
       {/* Carved Walnut Mangala Board */}
       <div
         ref={boardRef}
-        className="relative w-full p-3 sm:p-5 rounded-3xl bg-gradient-to-b from-[#663d21] to-[#472814] border-2 border-[#8e5a34] shadow-2xl"
+        className="relative w-full p-3 sm:p-5 mland:p-2 rounded-3xl mland:rounded-2xl bg-gradient-to-b from-[#663d21] to-[#472814] border-2 border-[#8e5a34] shadow-2xl"
       >
-        <div className="grid grid-cols-[64px_1fr_64px] sm:grid-cols-[88px_1fr_88px] gap-2.5 sm:gap-4 items-stretch">
+        <div className="grid grid-cols-[64px_1fr_64px] sm:grid-cols-[88px_1fr_88px] mland:grid-cols-[62px_1fr_62px] gap-2.5 sm:gap-4 mland:gap-2 items-stretch">
           {/* Left Hazine (Top Player's Store) */}
           <div
             ref={setPitRef(leftStore)}
-            className={`rounded-2xl bg-[#2a160b] border-2 flex flex-col items-center justify-between py-3 px-1 shadow-inner transition-transform duration-150 ${
+            className={`rounded-2xl mland:rounded-xl bg-[#2a160b] border-2 flex flex-col items-center justify-between py-3 mland:py-1.5 px-1 shadow-inner transition-transform duration-150 ${
               activePit === leftStore
                 ? 'border-amber-300 scale-[1.03] ring-2 ring-amber-400/50'
                 : !isAnimating && state.lastLandingPit === leftStore
@@ -446,19 +451,19 @@ export function MangalaBoard({
                 : 'border-[#4a2915]'
             }`}
           >
-            <span className="text-[10px] text-amber-200/55 text-center leading-tight">
+            <span className="text-[10px] mland:text-[9px] text-amber-200/55 text-center leading-tight">
               Hazine
             </span>
             <PebbleCluster count={displayPits[leftStore]} />
-            <span className="text-xl font-mono-num font-bold text-amber-200">
+            <span className="text-xl mland:text-base font-mono-num font-bold text-amber-200">
               {displayPits[leftStore]}
             </span>
           </div>
 
           {/* 2 Rows x 6 Pits */}
-          <div className="flex flex-col gap-3 sm:gap-5">
+          <div className="flex flex-col gap-3 sm:gap-5 mland:gap-2.5 justify-center">
             {/* Top Row */}
-            <div className="grid grid-cols-6 gap-1.5 sm:gap-3">
+            <div className="grid grid-cols-6 gap-1.5 sm:gap-3 mland:gap-2">
               {topPits.map((pitIdx) => {
                 const playable = canPlayPit(pitIdx);
                 const isActiveStep = activePit === pitIdx;
@@ -471,7 +476,7 @@ export function MangalaBoard({
                     type="button"
                     onClick={() => handlePitClick(pitIdx)}
                     disabled={!playable}
-                    className={`aspect-square min-h-[52px] rounded-full bg-[#2a160b] border-2 flex flex-col items-center justify-center relative shadow-inner transition-transform duration-150 ${
+                    className={`aspect-square min-h-[52px] mland:min-h-0 mland:h-[min(22dvh,76px)] mland:w-[min(22dvh,76px)] mland:mx-auto rounded-full bg-[#2a160b] border-2 flex flex-col items-center justify-center relative shadow-inner transition-transform duration-150 ${
                       isCaptured
                         ? 'border-emerald-300 scale-105 ring-2 ring-emerald-400/60'
                         : isActiveStep
@@ -484,7 +489,7 @@ export function MangalaBoard({
                     }`}
                   >
                     <PebbleCluster count={displayPits[pitIdx]} />
-                    <span className="absolute -top-2.5 px-1.5 py-0.5 rounded bg-[#1a0f08] border border-amber-200/15 text-[11px] font-mono-num font-bold text-[#f7ebd9]">
+                    <span className="absolute -top-2.5 mland:-top-2 px-1.5 py-0.5 rounded bg-[#1a0f08] border border-amber-200/15 text-[11px] mland:text-[10px] font-mono-num font-bold text-[#f7ebd9]">
                       {displayPits[pitIdx]}
                     </span>
                   </button>
@@ -493,7 +498,7 @@ export function MangalaBoard({
             </div>
 
             {/* Bottom Row */}
-            <div className="grid grid-cols-6 gap-1.5 sm:gap-3">
+            <div className="grid grid-cols-6 gap-1.5 sm:gap-3 mland:gap-2">
               {bottomPits.map((pitIdx) => {
                 const playable = canPlayPit(pitIdx);
                 const isActiveStep = activePit === pitIdx;
@@ -506,7 +511,7 @@ export function MangalaBoard({
                     type="button"
                     onClick={() => handlePitClick(pitIdx)}
                     disabled={!playable}
-                    className={`aspect-square min-h-[52px] rounded-full bg-[#2a160b] border-2 flex flex-col items-center justify-center relative shadow-inner transition-transform duration-150 ${
+                    className={`aspect-square min-h-[52px] mland:min-h-0 mland:h-[min(22dvh,76px)] mland:w-[min(22dvh,76px)] mland:mx-auto rounded-full bg-[#2a160b] border-2 flex flex-col items-center justify-center relative shadow-inner transition-transform duration-150 ${
                       isCaptured
                         ? 'border-emerald-300 scale-105 ring-2 ring-emerald-400/60'
                         : isActiveStep
@@ -519,7 +524,7 @@ export function MangalaBoard({
                     }`}
                   >
                     <PebbleCluster count={displayPits[pitIdx]} />
-                    <span className="absolute -bottom-2.5 px-1.5 py-0.5 rounded bg-[#1a0f08] border border-amber-200/15 text-[11px] font-mono-num font-bold text-[#f7ebd9]">
+                    <span className="absolute -bottom-2.5 mland:-bottom-2 px-1.5 py-0.5 rounded bg-[#1a0f08] border border-amber-200/15 text-[11px] mland:text-[10px] font-mono-num font-bold text-[#f7ebd9]">
                       {displayPits[pitIdx]}
                     </span>
                   </button>
@@ -531,7 +536,7 @@ export function MangalaBoard({
           {/* Right Hazine (Bottom Player's Store) */}
           <div
             ref={setPitRef(rightStore)}
-            className={`rounded-2xl bg-[#2a160b] border-2 flex flex-col items-center justify-between py-3 px-1 shadow-inner transition-transform duration-150 ${
+            className={`rounded-2xl mland:rounded-xl bg-[#2a160b] border-2 flex flex-col items-center justify-between py-3 mland:py-1.5 px-1 shadow-inner transition-transform duration-150 ${
               activePit === rightStore
                 ? 'border-amber-300 scale-[1.03] ring-2 ring-amber-400/50'
                 : !isAnimating && state.lastLandingPit === rightStore
@@ -539,11 +544,11 @@ export function MangalaBoard({
                 : 'border-[#4a2915]'
             }`}
           >
-            <span className="text-[10px] text-amber-200/55 text-center leading-tight">
+            <span className="text-[10px] mland:text-[9px] text-amber-200/55 text-center leading-tight">
               Hazine
             </span>
             <PebbleCluster count={displayPits[rightStore]} />
-            <span className="text-xl font-mono-num font-bold text-amber-200">
+            <span className="text-xl mland:text-base font-mono-num font-bold text-amber-200">
               {displayPits[rightStore]}
             </span>
           </div>
@@ -667,14 +672,14 @@ export function MangalaBoard({
         </div>
       </div>
 
-      {/* Bottom Owner & Quick Rules Reminder */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-2 px-4 text-xs">
+      {/* Bottom Owner & Quick Rules Reminder (fixed height to prevent layout shift) */}
+      <div className="w-full h-10 mland:h-8 shrink-0 flex flex-nowrap items-center justify-between gap-2 px-4 mland:px-2 text-xs mland:text-[11px]">
         <span
-          className={
+          className={`shrink-0 whitespace-nowrap ${
             state.turn === bottomPlayer && state.winner === null && !isAnimating
               ? 'text-emerald-400 font-semibold'
               : 'text-amber-100/60'
-          }
+          }`}
         >
           {bottomName}{' '}
           {state.turn === bottomPlayer && state.winner === null && !isAnimating
@@ -685,13 +690,13 @@ export function MangalaBoard({
           <button
             type="button"
             onClick={onRematch}
-            className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-semibold text-sm transition-colors whitespace-nowrap"
+            className="shrink-0 flex items-center gap-2 px-4 py-1.5 mland:px-3 mland:py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-semibold text-sm mland:text-xs transition-colors whitespace-nowrap"
           >
-            <RotateCcw className="w-4 h-4" />
+            <RotateCcw className="w-4 h-4 mland:w-3.5 mland:h-3.5" />
             Tekrar Oyna
           </button>
         ) : (
-          <span className="text-amber-200/50">
+          <span className="min-w-0 text-right text-amber-200/50 mland:text-[10px] truncate">
             Son taş hazineye → tekrar oyna · Rakip kuyuyu çiftle → tüm taşları al
           </span>
         )}

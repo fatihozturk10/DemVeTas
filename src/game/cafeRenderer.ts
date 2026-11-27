@@ -635,6 +635,70 @@ function drawTableMiniature(ctx: CanvasRenderingContext2D, def: CafeTableDef) {
       ctx.fill();
       ctx.restore();
     }
+  } else if (gameType === 'dice') {
+    const fw = width - 22;
+    const fh = height - 20;
+    // Crimson-burgundy felt rolling tray with antique brass trim
+    ctx.fillStyle = '#3b151a';
+    drawRoundedRect(ctx, x - fw / 2, y - fh / 2, fw, fh, 10);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(218, 174, 96, 0.65)';
+    ctx.lineWidth = 1.6;
+    drawRoundedRect(ctx, x - fw / 2 + 5, y - fh / 2 + 5, fw - 10, fh - 10, 7);
+    ctx.stroke();
+
+    // Leather dice shaker cup resting on the right edge
+    ctx.save();
+    ctx.translate(x + fw / 2 - 22, y - 4);
+    ctx.fillStyle = '#381e12';
+    ctx.beginPath();
+    ctx.arc(0, 0, 12.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#c58b43';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.fillStyle = '#1b0d07';
+    ctx.beginPath();
+    ctx.arc(0, 0, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // 6 miniature ivory dice scattered inside the velvet tray
+    const diceSpots: { dx: number; dy: number; rot: number; redDot?: boolean }[] = [
+      { dx: -32, dy: -13, rot: -0.22, redDot: true },
+      { dx: -14, dy: -16, rot: 0.18 },
+      { dx: -26, dy: 9, rot: 0.35 },
+      { dx: -6, dy: 4, rot: -0.14 },
+      { dx: 12, dy: -11, rot: 0.28 },
+      { dx: 10, dy: 14, rot: -0.3 },
+    ];
+    for (const d of diceSpots) {
+      ctx.save();
+      ctx.translate(x + d.dx, y + d.dy);
+      ctx.rotate(d.rot);
+      ctx.fillStyle = 'rgba(10, 4, 5, 0.42)';
+      drawRoundedRect(ctx, -5, -4, 12, 12, 2.4);
+      ctx.fill();
+      ctx.fillStyle = '#faf3e4';
+      drawRoundedRect(ctx, -6, -6, 12, 12, 2.4);
+      ctx.fill();
+      ctx.strokeStyle = '#cab798';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.fillStyle = d.redDot ? '#b91c1c' : '#1f1611';
+      if (d.redDot) {
+        ctx.beginPath();
+        ctx.arc(0, 0, 2, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.beginPath();
+        ctx.arc(-2.5, -2.5, 1.15, 0, Math.PI * 2);
+        ctx.arc(2.5, 2.5, 1.15, 0, Math.PI * 2);
+        ctx.arc(0, 0, 1.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
   }
 }
 

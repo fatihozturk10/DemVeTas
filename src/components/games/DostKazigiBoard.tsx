@@ -56,17 +56,19 @@ function CardBack({ compact = false }: { compact?: boolean }) {
   return (
     <div
       className={`relative rounded-xl border border-amber-200/40 bg-gradient-to-br from-[#7c1d24] via-[#5c1219] to-[#3f0c11] shadow-md select-none overflow-hidden ${
-        compact ? 'w-7 h-10 rounded-md' : 'w-[62px] h-[90px] sm:w-[74px] sm:h-[108px]'
+        compact
+          ? 'w-7 h-10 mland:w-5 mland:h-7 rounded-md'
+          : 'w-[62px] h-[90px] sm:w-[74px] sm:h-[108px] mland:w-[46px] mland:h-[66px] mland:rounded-lg'
       }`}
     >
       <div
         className={`absolute rounded-lg border border-amber-300/35 flex items-center justify-center ${
-          compact ? 'inset-0.5 rounded-sm' : 'inset-1'
+          compact ? 'inset-0.5 rounded-sm' : 'inset-1 mland:inset-0.5 mland:rounded-md'
         }`}
       >
         <div
           className={`border border-amber-300/25 rotate-45 ${
-            compact ? 'w-2.5 h-2.5' : 'w-7 h-7'
+            compact ? 'w-2.5 h-2.5 mland:w-1.5 mland:h-1.5' : 'w-7 h-7 mland:w-4 mland:h-4'
           }`}
         />
       </div>
@@ -99,10 +101,10 @@ function CardFace({
 
   const sizeClass =
     size === 'sm'
-      ? 'w-[46px] h-[66px] sm:w-[52px] sm:h-[74px] p-1 rounded-lg'
+      ? 'w-[46px] h-[66px] sm:w-[52px] sm:h-[74px] mland:w-[34px] mland:h-[48px] p-1 mland:p-0.5 rounded-lg mland:rounded-md'
       : size === 'lg'
-      ? 'w-[70px] h-[102px] sm:w-[84px] sm:h-[122px] p-1.5 sm:p-2 rounded-xl'
-      : 'w-[58px] h-[84px] sm:w-[68px] sm:h-[98px] p-1.5 rounded-xl';
+      ? 'w-[70px] h-[102px] sm:w-[84px] sm:h-[122px] mland:w-[54px] mland:h-[76px] p-1.5 sm:p-2 mland:p-1 rounded-xl mland:rounded-lg'
+      : 'w-[58px] h-[84px] sm:w-[68px] sm:h-[98px] mland:w-[46px] mland:h-[66px] p-1.5 mland:p-1 rounded-xl mland:rounded-lg';
 
   return (
     <button
@@ -111,7 +113,7 @@ function CardFace({
       disabled={disabled || !interactive}
       className={`relative flex flex-col justify-between border bg-gradient-to-b from-[#fffdf8] via-[#faf4e8] to-[#eee0c6] shadow-lg select-none transition-transform duration-150 ${sizeClass} ${
         selected
-          ? '-translate-y-4 ring-2 ring-amber-300 border-amber-400 shadow-2xl'
+          ? '-translate-y-4 mland:-translate-y-2 ring-2 ring-amber-300 border-amber-400 shadow-2xl'
           : highlighted
           ? 'border-amber-400 ring-2 ring-amber-400/70'
           : isThree
@@ -119,7 +121,7 @@ function CardFace({
           : 'border-[#d6c3a3]'
       } ${
         interactive && !disabled
-          ? 'cursor-pointer hover:-translate-y-2.5 hover:shadow-2xl hover:border-amber-400 active:translate-y-0'
+          ? 'cursor-pointer hover:-translate-y-2.5 mland:hover:-translate-y-1.5 hover:shadow-2xl hover:border-amber-400 active:translate-y-0'
           : 'cursor-default'
       }`}
     >
@@ -127,12 +129,12 @@ function CardFace({
       <div className={`flex flex-col items-center leading-none self-start ${colorClass}`}>
         <span
           className={`font-mono-num font-bold ${
-            size === 'sm' ? 'text-xs' : 'text-sm sm:text-base'
+            size === 'sm' ? 'text-xs mland:text-[10px]' : 'text-sm sm:text-base mland:text-xs'
           }`}
         >
           {card.rank}
         </span>
-        <span className={size === 'sm' ? 'text-[10px] -mt-0.5' : 'text-xs -mt-0.5'}>
+        <span className={size === 'sm' ? 'text-[10px] mland:text-[9px] -mt-0.5' : 'text-xs mland:text-[10px] -mt-0.5'}>
           {sym}
         </span>
       </div>
@@ -144,10 +146,10 @@ function CardFace({
         <span
           className={
             size === 'sm'
-              ? 'text-lg font-bold'
+              ? 'text-lg mland:text-sm font-bold'
               : card.rank === 'J' || card.rank === 'Q' || card.rank === 'K' || card.rank === 'A'
-              ? 'text-2xl sm:text-3xl font-bold'
-              : 'text-xl sm:text-2xl'
+              ? 'text-2xl sm:text-3xl mland:text-lg font-bold'
+              : 'text-xl sm:text-2xl mland:text-base'
           }
         >
           {sym}
@@ -157,7 +159,7 @@ function CardFace({
       {/* Penalty point subtle corner hint for high-penalty cards (3 = 30p, J = 20p) */}
       {size !== 'sm' && (isThree || isJack) && (
         <span
-          className={`absolute top-1 right-1 font-mono-num text-[9px] font-extrabold leading-none px-1 py-0.5 rounded ${
+          className={`absolute top-1 right-1 mland:top-0.5 mland:right-0.5 font-mono-num text-[9px] mland:text-[8px] font-extrabold leading-none px-1 py-0.5 mland:px-0.5 rounded ${
             isThree
               ? 'bg-red-700 text-amber-50'
               : 'bg-amber-700 text-amber-50'
@@ -172,8 +174,8 @@ function CardFace({
         <div
           className={`flex flex-col items-center leading-none self-end rotate-180 ${colorClass}`}
         >
-          <span className="font-mono-num font-bold text-xs sm:text-sm">{card.rank}</span>
-          <span className="text-[10px] -mt-0.5">{sym}</span>
+          <span className="font-mono-num font-bold text-xs sm:text-sm mland:text-[10px]">{card.rank}</span>
+          <span className="text-[10px] mland:text-[9px] -mt-0.5">{sym}</span>
         </div>
       )}
     </button>
@@ -311,10 +313,10 @@ export function DostKazigiBoard({
   const myLivePenalty = state.penaltyPointsLive[viewerSeat] ?? 0;
 
   return (
-    <div className="flex flex-col justify-between gap-2 w-full h-full max-w-4xl mx-auto px-2 py-1">
+    <div className="flex flex-col justify-between gap-2 mland:gap-1 w-full h-full max-w-4xl mland:max-w-full mx-auto px-2 py-1 mland:px-0 mland:py-0">
       {/* Top Scoreboard & Round Strip (Zero-pill clean inline layout) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#18110c]/95 border border-amber-200/12 text-xs">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 mland:px-2.5 mland:py-1 rounded-xl bg-[#18110c]/95 border border-amber-200/12 text-xs mland:text-[11px]">
+        <div className="flex flex-wrap items-center gap-x-3 mland:gap-x-2 gap-y-0.5">
           <span className="font-mono-num font-bold text-amber-300">
             El {state.round}/{state.options.totalRounds}
           </span>
@@ -336,13 +338,13 @@ export function DostKazigiBoard({
             );
           })}
         </div>
-        <div className="text-[11px] text-amber-200/60">
+        <div className="mland:hidden text-[11px] text-amber-200/60">
           3&apos;lü 30p · J 20p · A/K/Q 10p · En az ceza kazanır
         </div>
       </div>
 
       {/* Main Emerald Card Table Felt */}
-      <div className="relative flex-1 min-h-[290px] rounded-2xl border-2 border-[#6a4024] overflow-hidden shadow-2xl flex flex-col justify-between p-3 sm:p-4 bg-[#10472f]">
+      <div className="relative flex-1 min-h-[290px] mland:min-h-0 rounded-2xl mland:rounded-xl border-2 border-[#6a4024] overflow-hidden shadow-2xl flex flex-col justify-between p-3 sm:p-4 mland:p-1.5 bg-[#10472f]">
         <img
           src="/src/assets/images/felt_table_texture_1795690137339.jpg"
           alt="Dost Kazığı çuha masa yüzeyi"
@@ -378,7 +380,7 @@ export function DostKazigiBoard({
         </AnimatePresence>
 
         {/* Opponents Row (with exposed Top Penalty Cards & clickable Kazık targets) */}
-        <div className="relative z-10 flex flex-wrap items-start justify-center gap-3 sm:gap-5">
+        <div className="relative z-10 flex flex-wrap items-start justify-center gap-3 sm:gap-5 mland:gap-2">
           {opponents.map((oppSeat) => {
             const isOppTurn = state.turnSeat === oppSeat && state.phase === 'playing';
             const topCard = state.penaltyTopCards[oppSeat];
@@ -392,7 +394,7 @@ export function DostKazigiBoard({
               <div
                 key={oppSeat}
                 onClick={() => canHitThisOpp && handleTargetOpponent(oppSeat)}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border transition-all ${
+                className={`flex items-center gap-2.5 mland:gap-1.5 px-3 py-2 mland:px-2 mland:py-1 rounded-xl border transition-all ${
                   canHitThisOpp
                     ? 'bg-red-950/75 border-red-400 ring-2 ring-red-400/80 cursor-pointer hover:scale-105 shadow-xl'
                     : isOppTurn
@@ -400,10 +402,10 @@ export function DostKazigiBoard({
                     : 'bg-[#09291b]/70 border-emerald-200/15'
                 }`}
               >
-                <div className="flex flex-col items-start gap-1">
+                <div className="flex flex-col items-start gap-1 mland:gap-0.5">
                   <div className="flex items-center gap-1.5">
                     <span
-                      className={`text-xs font-semibold whitespace-nowrap ${
+                      className={`text-xs mland:text-[11px] font-semibold whitespace-nowrap ${
                         isOppTurn ? 'text-amber-300' : 'text-emerald-50/90'
                       }`}
                     >
@@ -418,7 +420,7 @@ export function DostKazigiBoard({
                   </div>
 
                   {/* Opponent hand backs */}
-                  <div className="flex items-center -space-x-2">
+                  <div className="flex items-center -space-x-2 mland:-space-x-1.5">
                     {Array.from({ length: Math.min(4, state.handCounts[oppSeat] ?? 0) }).map(
                       (_, i) => (
                         <CardBack key={i} compact />
@@ -429,8 +431,8 @@ export function DostKazigiBoard({
                     )}
                   </div>
 
-                  <span className="text-[10px] font-mono-num text-amber-200/75">
-                    Ceza: {pileCount} kart · {livePts}p
+                  <span className="text-[10px] mland:text-[9px] font-mono-num text-amber-200/75">
+                    Ceza: {pileCount} · {livePts}p
                   </span>
                 </div>
 
@@ -443,8 +445,8 @@ export function DostKazigiBoard({
                       highlighted={canHitThisOpp || matchesAnyHand}
                     />
                   ) : (
-                    <div className="w-[46px] h-[66px] sm:w-[52px] sm:h-[74px] rounded-lg border border-dashed border-emerald-200/25 bg-[#072116]/45 flex items-center justify-center text-[9px] text-emerald-100/40 text-center px-1">
-                      Ceza Boş
+                    <div className="w-[46px] h-[66px] sm:w-[52px] sm:h-[74px] mland:w-[34px] mland:h-[48px] rounded-lg mland:rounded-md border border-dashed border-emerald-200/25 bg-[#072116]/45 flex items-center justify-center text-[9px] mland:text-[8px] text-emerald-100/40 text-center px-1">
+                      Boş
                     </div>
                   )}
                 </div>
@@ -454,28 +456,28 @@ export function DostKazigiBoard({
         </div>
 
         {/* Center Felt: Draw Deck + Open Center Cards */}
-        <div className="relative z-10 flex items-center justify-center gap-4 sm:gap-7 my-2">
+        <div className="relative z-10 flex items-center justify-center gap-4 sm:gap-7 mland:gap-3 my-2 mland:my-0.5">
           {/* Draw Deck */}
-          <div className="flex flex-col items-center gap-1 shrink-0">
+          <div className="flex flex-col items-center gap-1 mland:gap-0.5 shrink-0">
             <div className="relative">
               {state.deckCount > 0 ? (
                 <CardBack />
               ) : (
-                <div className="w-[62px] h-[90px] sm:w-[74px] sm:h-[108px] rounded-xl border-2 border-dashed border-emerald-200/20 flex items-center justify-center text-[10px] text-emerald-100/40">
+                <div className="w-[62px] h-[90px] sm:w-[74px] sm:h-[108px] mland:w-[46px] mland:h-[66px] rounded-xl mland:rounded-lg border-2 border-dashed border-emerald-200/20 flex items-center justify-center text-[10px] text-emerald-100/40">
                   Bitti
                 </div>
               )}
-              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-[#18100b] border border-amber-300/30 font-mono-num text-[11px] font-bold text-amber-200 whitespace-nowrap">
+              <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 mland:px-1.5 rounded bg-[#18100b] border border-amber-300/30 font-mono-num text-[11px] mland:text-[10px] font-bold text-amber-200 whitespace-nowrap">
                 {state.deckCount}
               </span>
             </div>
-            <span className="text-[10px] text-emerald-100/65 mt-1">Deste</span>
+            <span className="text-[10px] mland:hidden text-emerald-100/65 mt-1">Deste</span>
           </div>
 
           {/* Open Center Cards */}
-          <div className="flex-1 flex flex-col items-center gap-1.5 min-w-0">
+          <div className="flex-1 flex flex-col items-center gap-1.5 mland:gap-0.5 min-w-0">
             {state.centerCards.length === 0 ? (
-              <div className="h-[90px] sm:h-[108px] px-5 rounded-xl border-2 border-dashed border-emerald-200/20 flex items-center justify-center text-xs text-emerald-100/50 text-center">
+              <div className="h-[90px] sm:h-[108px] mland:h-[66px] px-5 rounded-xl border-2 border-dashed border-emerald-200/20 flex items-center justify-center text-xs mland:text-[11px] text-emerald-100/50 text-center">
                 Ortada kart kalmadı — elinden bir kart bırak
               </div>
             ) : (
@@ -540,45 +542,45 @@ export function DostKazigiBoard({
         )}
 
         {/* Bottom Local Player Zone: Own Penalty Pile + Hand Cards */}
-        <div className="relative z-10 flex flex-col sm:flex-row items-center justify-between gap-3 pt-2 border-t border-emerald-200/15">
+        <div className="relative z-10 flex flex-col sm:flex-row mland:flex-row items-center justify-between gap-3 mland:gap-2 pt-2 mland:pt-1 border-t border-emerald-200/15">
           {/* Local Player's Own Penalty Pile */}
-          <div className="flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl bg-[#09281b]/75 border border-emerald-200/15 shrink-0">
+          <div className="flex items-center gap-2.5 mland:gap-1.5 px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-xl bg-[#09281b]/75 border border-emerald-200/15 shrink-0">
             {myTopPenalty ? (
               <CardFace card={myTopPenalty} size="sm" />
             ) : (
-              <div className="w-[46px] h-[66px] rounded-lg border border-dashed border-emerald-200/25 bg-[#061d13]/45 flex items-center justify-center text-[9px] text-emerald-100/40 text-center px-1">
+              <div className="w-[46px] h-[66px] mland:w-[34px] mland:h-[48px] rounded-lg mland:rounded-md border border-dashed border-emerald-200/25 bg-[#061d13]/45 flex items-center justify-center text-[9px] text-emerald-100/40 text-center px-1">
                 Temiz
               </div>
             )}
             <div className="text-left">
-              <div className="text-[11px] font-semibold text-amber-200">Senin Cezan</div>
-              <div className="text-xs font-mono-num text-emerald-50/90">
+              <div className="text-[11px] mland:text-[10px] font-semibold text-amber-200">Senin Cezan</div>
+              <div className="text-xs mland:text-[11px] font-mono-num text-emerald-50/90">
                 {myPenaltyCount} kart ·{' '}
                 <span className={myLivePenalty > 0 ? 'text-red-300 font-bold' : 'text-emerald-300'}>
                   {myLivePenalty}p
                 </span>
               </div>
-              <div className="text-[10px] text-emerald-100/50">
+              <div className="mland:hidden text-[10px] text-emerald-100/50">
                 Üst kart rakiplere açık
               </div>
             </div>
           </div>
 
           {/* Local Player's Hand */}
-          <div className="flex-1 flex flex-col items-center gap-1.5">
-            <div className="text-[11px] font-semibold text-amber-200/90">
+          <div className="flex-1 flex flex-col items-center gap-1.5 mland:gap-0.5">
+            <div className="text-[11px] mland:text-[10px] font-semibold text-amber-200/90">
               {isMyTurn
                 ? `${seatLabel(viewerSeat)} — Sıra Sende`
                 : `Sıra: ${seatLabel(state.turnSeat)}`}
             </div>
-            <div className="flex items-center justify-center gap-2 sm:gap-3">
+            <div className="flex items-center justify-center gap-2 sm:gap-3 mland:gap-2">
               {state.myHand.map((card) => {
                 const targets = isMyTurn ? getValidTargetsForCard(card) : [];
                 const canKazik = targets.length > 0;
                 const isSelected = selectedCardId === card.id;
                 const pts = getDostKazigiCardPoints(card);
                 return (
-                  <div key={card.id} className="flex flex-col items-center gap-1">
+                  <div key={card.id} className="flex flex-col items-center gap-1 mland:gap-0.5">
                     <CardFace
                       card={card}
                       size="lg"
@@ -589,7 +591,7 @@ export function DostKazigiBoard({
                       onClick={() => handleCardClick(card)}
                     />
                     <span
-                      className={`text-[10px] font-mono-num font-semibold ${
+                      className={`text-[10px] mland:text-[9px] font-mono-num font-semibold ${
                         canKazik ? 'text-amber-300' : 'text-emerald-100/50'
                       }`}
                     >
@@ -606,8 +608,8 @@ export function DostKazigiBoard({
       {/* Front-Layer Round Summary / Match Finished Modal */}
       {(state.phase === 'round_summary' || state.phase === 'match_finished') &&
         state.roundSummary && (
-          <div className="fixed inset-x-0 bottom-0 top-[52px] z-50 flex items-center justify-center p-4 bg-[#0d0805]/80 backdrop-blur-[2px]">
-            <div className="w-full max-w-2xl rounded-2xl bg-[#1b110b] border border-amber-300/30 p-5 sm:p-6 shadow-2xl space-y-4">
+          <div className="fixed inset-x-0 bottom-0 top-[52px] mland:top-[40px] z-50 flex items-center justify-center p-4 mland:p-2 bg-[#0d0805]/80 backdrop-blur-[2px]">
+            <div className="w-full max-w-2xl mland:max-h-full mland:overflow-y-auto cafe-scroll rounded-2xl bg-[#1b110b] border border-amber-300/30 p-5 sm:p-6 mland:p-3.5 shadow-2xl space-y-4 mland:space-y-2.5">
               <div className="text-center space-y-1">
                 <h3 className="font-display text-2xl font-bold text-[#fbf2e4]">
                   {state.phase === 'match_finished'

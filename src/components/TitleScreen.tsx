@@ -78,7 +78,7 @@ function loadSavedAvatar(): AvatarConfig {
 
 function AvatarPreview({ avatar }: { avatar: AvatarConfig }) {
   return (
-    <svg viewBox="0 0 96 96" className="w-20 h-20 sm:w-[88px] sm:h-[88px] shrink-0">
+    <svg viewBox="0 0 96 96" className="w-20 h-20 sm:w-[88px] sm:h-[88px] mland:w-16 mland:h-16 shrink-0">
       <defs>
         <radialGradient id="avatarWarmBg" cx="50%" cy="38%" r="60%">
           <stop offset="0%" stopColor="#3c2516" />
@@ -327,14 +327,14 @@ export function TitleScreen({
       <div className="absolute inset-0 bg-gradient-to-r from-[#140d09]/95 via-[#18100b]/82 to-[#140d09]/35 sm:via-[#18100b]/70 sm:to-transparent" />
 
       {/* Main Content Container nestled in the left negative space */}
-      <div className="relative z-10 flex-1 flex items-center px-5 sm:px-10 lg:px-16 py-6 overflow-y-auto cafe-scroll">
-        <div className="w-full max-w-[430px] flex flex-col gap-5">
+      <div className="relative z-10 flex-1 min-h-0 flex items-center mland:items-center px-5 sm:px-10 lg:px-16 mland:pl-[max(1rem,env(safe-area-inset-left))] mland:pr-[max(1rem,env(safe-area-inset-right))] py-6 mland:py-2 overflow-y-auto cafe-scroll">
+        <div className="w-full max-w-[430px] mland:max-w-[780px] mland:mx-auto flex flex-col mland:flex-row mland:items-center gap-5 mland:gap-5">
           {/* Bespoke inline SVG Title Lockup */}
-          <div className="space-y-2">
-            <div className="flex items-center gap-3.5">
+          <div className="space-y-2 mland:w-[250px] mland:shrink-0">
+            <div className="flex items-center gap-3.5 mland:gap-2.5">
               <svg
                 viewBox="0 0 64 64"
-                className="w-12 h-12 shrink-0 drop-shadow-md"
+                className="w-12 h-12 mland:w-10 mland:h-10 shrink-0 drop-shadow-md"
                 aria-hidden="true"
               >
                 <rect
@@ -371,15 +371,15 @@ export function TitleScreen({
                 />
               </svg>
               <div>
-                <h1 className="font-display text-4xl sm:text-5xl font-bold tracking-tight text-[#fbf2e4] leading-none">
+                <h1 className="font-display text-4xl sm:text-5xl mland:text-3xl font-bold tracking-tight text-[#fbf2e4] leading-none">
                   Dem &amp; Taş
                 </h1>
-                <p className="text-xs sm:text-sm text-amber-200/75 mt-1">
-                  Satranç · Tavla · Okey 101 · Mangala · Reversi · Pişti · Dost Kazığı · Çiz &amp; Bil
+                <p className="text-xs sm:text-sm mland:text-[11px] text-amber-200/75 mt-1">
+                  Satranç · Tavla · Okey 101 · Mangala · Reversi · Pişti · Dost Kazığı · Çiz &amp; Bil · Sahte Ressam · Kulaktan Kulağa · Karakter Tamamla · Farkle
                 </p>
               </div>
             </div>
-            <p className="text-sm text-[#e3d2bc]/85 leading-relaxed max-w-md">
+            <p className="text-sm mland:text-xs text-[#e3d2bc]/85 leading-relaxed max-w-md">
               Arkadaşlarınla özel oda koduyla buluş, kafede karakterinle dolaş, çayını kap ve masalara oturup gerçek zamanlı oyna.
             </p>
           </div>
@@ -387,7 +387,7 @@ export function TitleScreen({
           {/* Room & Character Setup Form */}
           <form
             onSubmit={handleSubmit}
-            className="bg-[#1c120c]/92 border border-amber-200/15 rounded-2xl p-4 sm:p-5 shadow-2xl space-y-4"
+            className="mland:flex-1 mland:min-w-0 bg-[#1c120c]/92 border border-amber-200/15 rounded-2xl p-4 sm:p-5 mland:p-3 shadow-2xl space-y-4 mland:space-y-2.5"
           >
             {/* Segmented Room Mode Tabs */}
             <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#120b07] border border-amber-200/10">
@@ -397,7 +397,7 @@ export function TitleScreen({
                   sound.playWoodTap(400, 0.06);
                   setMode('create');
                 }}
-                className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                className={`flex items-center justify-center gap-1.5 py-2 mland:py-1.5 px-3 rounded-lg text-xs sm:text-sm mland:text-xs font-semibold transition-colors whitespace-nowrap ${
                   mode === 'create'
                     ? 'bg-amber-600 text-[#180f0a]'
                     : 'text-amber-100/70 hover:text-amber-100'
@@ -412,7 +412,7 @@ export function TitleScreen({
                   sound.playWoodTap(400, 0.06);
                   setMode('join');
                 }}
-                className={`flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg text-xs sm:text-sm font-semibold transition-colors whitespace-nowrap ${
+                className={`flex items-center justify-center gap-1.5 py-2 mland:py-1.5 px-3 rounded-lg text-xs sm:text-sm mland:text-xs font-semibold transition-colors whitespace-nowrap ${
                   mode === 'join'
                     ? 'bg-amber-600 text-[#180f0a]'
                     : 'text-amber-100/70 hover:text-amber-100'
@@ -424,9 +424,9 @@ export function TitleScreen({
             </div>
 
             {/* Player Nickname & Room Code */}
-            <div className="space-y-3">
+            <div className={mode === 'join' ? 'space-y-3 mland:space-y-0 mland:grid mland:grid-cols-2 mland:gap-2' : 'space-y-3 mland:space-y-2'}>
               <div>
-                <label className="block text-xs font-medium text-amber-200/75 mb-1">
+                <label className="block text-xs mland:text-[11px] font-medium text-amber-200/75 mb-1 mland:mb-0.5">
                   Oyuncu Adı
                 </label>
                 <input
@@ -435,13 +435,13 @@ export function TitleScreen({
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="Örn. Kerem, Zeynep..."
-                  className="w-full px-3.5 py-2.5 rounded-xl bg-[#120b07] border border-amber-200/15 focus:border-amber-400 focus:outline-none text-sm text-[#fbf2e4] placeholder:text-amber-200/30"
+                  className="w-full px-3.5 py-2.5 mland:py-1.5 mland:px-3 rounded-xl bg-[#120b07] border border-amber-200/15 focus:border-amber-400 focus:outline-none text-sm mland:text-xs text-[#fbf2e4] placeholder:text-amber-200/30"
                 />
               </div>
 
               {mode === 'join' && (
                 <div>
-                  <label className="block text-xs font-medium text-amber-200/75 mb-1">
+                  <label className="block text-xs mland:text-[11px] font-medium text-amber-200/75 mb-1 mland:mb-0.5">
                     Arkadaşının Oda Kodu
                   </label>
                   <input
@@ -452,14 +452,14 @@ export function TitleScreen({
                       setRoomCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))
                     }
                     placeholder="Örn. DEM492"
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-[#120b07] border border-amber-200/15 focus:border-amber-400 focus:outline-none text-base font-mono-num tracking-[0.22em] text-amber-200 placeholder:tracking-normal placeholder:text-amber-200/30 uppercase"
+                    className="w-full px-3.5 py-2.5 mland:py-1.5 mland:px-3 rounded-xl bg-[#120b07] border border-amber-200/15 focus:border-amber-400 focus:outline-none text-base mland:text-sm font-mono-num tracking-[0.22em] text-amber-200 placeholder:tracking-normal placeholder:text-amber-200/30 uppercase"
                   />
                 </div>
               )}
             </div>
 
             {/* Enhanced Character Appearance Picker */}
-            <div className="pt-2.5 border-t border-amber-200/10 space-y-2.5">
+            <div className="pt-2.5 mland:pt-2 border-t border-amber-200/10 space-y-2.5 mland:space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-amber-200/80">
                   Karakter Görünümü
@@ -508,142 +508,144 @@ export function TitleScreen({
                     ))}
                   </div>
 
-                  {avatarTab === 'face' && (
-                    <div className="space-y-2">
-                      {/* Skin Tone + Hair Color Swatches */}
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-amber-200/60 shrink-0">Ten</span>
-                        <div className="flex items-center gap-1.5">
-                          {SKIN_TONES.map((tone) => (
-                            <button
-                              key={tone}
-                              type="button"
-                              onClick={() => setAvatar((a) => ({ ...a, skinTone: tone }))}
-                              aria-label="Ten rengi"
-                              style={{ backgroundColor: tone }}
-                              className={`w-5 h-5 rounded-full transition-transform ${
-                                avatar.skinTone === tone
-                                  ? 'ring-2 ring-amber-300 scale-110'
-                                  : 'opacity-80 hover:opacity-100'
-                              }`}
-                            />
-                          ))}
+                  <div className="h-[124px] flex flex-col justify-start">
+                    {avatarTab === 'face' && (
+                      <div className="space-y-2">
+                        {/* Skin Tone + Hair Color Swatches */}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-amber-200/60 shrink-0">Ten</span>
+                          <div className="flex items-center gap-1.5">
+                            {SKIN_TONES.map((tone) => (
+                              <button
+                                key={tone}
+                                type="button"
+                                onClick={() => setAvatar((a) => ({ ...a, skinTone: tone }))}
+                                aria-label="Ten rengi"
+                                style={{ backgroundColor: tone }}
+                                className={`w-5 h-5 rounded-full transition-transform ${
+                                  avatar.skinTone === tone
+                                    ? 'ring-2 ring-amber-300 scale-110'
+                                    : 'opacity-80 hover:opacity-100'
+                                }`}
+                              />
+                            ))}
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-[11px] text-amber-200/60 shrink-0">Saç</span>
-                        <div className="flex items-center gap-1.5">
-                          {HAIR_COLORS.map((col) => (
-                            <button
-                              key={col}
-                              type="button"
-                              onClick={() => setAvatar((a) => ({ ...a, hairColor: col }))}
-                              aria-label="Saç rengi"
-                              style={{ backgroundColor: col }}
-                              className={`w-5 h-5 rounded-full border border-white/15 transition-transform ${
-                                avatar.hairColor === col
-                                  ? 'ring-2 ring-amber-300 scale-110'
-                                  : 'opacity-80 hover:opacity-100'
-                              }`}
-                            />
-                          ))}
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] text-amber-200/60 shrink-0">Saç</span>
+                          <div className="flex items-center gap-1.5">
+                            {HAIR_COLORS.map((col) => (
+                              <button
+                                key={col}
+                                type="button"
+                                onClick={() => setAvatar((a) => ({ ...a, hairColor: col }))}
+                                aria-label="Saç rengi"
+                                style={{ backgroundColor: col }}
+                                className={`w-5 h-5 rounded-full border border-white/15 transition-transform ${
+                                  avatar.hairColor === col
+                                    ? 'ring-2 ring-amber-300 scale-110'
+                                    : 'opacity-80 hover:opacity-100'
+                                }`}
+                              />
+                            ))}
+                          </div>
                         </div>
-                      </div>
 
-                      {/* Hair Styles */}
-                      <div className="grid grid-cols-3 gap-1">
-                        {HAIR_STYLE_LABELS.map((label, idx) => (
-                          <button
-                            key={label}
-                            type="button"
-                            onClick={() => {
-                              sound.playWoodTap(410, 0.05);
-                              setAvatar((a) => ({ ...a, hairStyle: idx }));
-                            }}
-                            className={`py-1 px-1.5 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap ${
-                              avatar.hairStyle === idx
-                                ? 'bg-amber-600/25 border-amber-400/60 text-amber-200'
-                                : 'bg-[#23150d] border-amber-200/10 text-amber-100/70 hover:text-amber-100'
-                            }`}
-                          >
-                            {label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {avatarTab === 'style' && (
-                    <div className="space-y-2.5">
-                      {/* Jacket colors */}
-                      <div className="space-y-1">
-                        <span className="block text-[11px] text-amber-200/60">Kıyafet Rengi</span>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          {JACKET_COLORS.map((col) => (
-                            <button
-                              key={col}
-                              type="button"
-                              onClick={() => setAvatar((a) => ({ ...a, jacketColor: col }))}
-                              aria-label="Kıyafet rengi"
-                              style={{ backgroundColor: col }}
-                              className={`w-5 h-5 rounded-full border border-white/15 transition-transform ${
-                                avatar.jacketColor === col
-                                  ? 'ring-2 ring-amber-300 scale-110'
-                                  : 'opacity-80 hover:opacity-100'
-                              }`}
-                            />
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Facial hair */}
-                      <div className="space-y-1">
-                        <span className="block text-[11px] text-amber-200/60">Sakal &amp; Bıyık</span>
+                        {/* Hair Styles */}
                         <div className="grid grid-cols-3 gap-1">
-                          {FACIAL_HAIR_LABELS.map((item) => (
+                          {HAIR_STYLE_LABELS.map((label, idx) => (
                             <button
-                              key={item.id}
+                              key={label}
                               type="button"
                               onClick={() => {
                                 sound.playWoodTap(410, 0.05);
-                                setAvatar((a) => ({ ...a, facialHair: item.id }));
+                                setAvatar((a) => ({ ...a, hairStyle: idx }));
                               }}
-                              className={`py-1 px-2 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap ${
-                                avatar.facialHair === item.id
+                              className={`py-1 px-1.5 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                                avatar.hairStyle === idx
                                   ? 'bg-amber-600/25 border-amber-400/60 text-amber-200'
                                   : 'bg-[#23150d] border-amber-200/10 text-amber-100/70 hover:text-amber-100'
                               }`}
                             >
-                              {item.label}
+                              {label}
                             </button>
                           ))}
                         </div>
                       </div>
-                    </div>
-                  )}
+                    )}
 
-                  {avatarTab === 'accessory' && (
-                    <div className="grid grid-cols-3 gap-1.5 pt-0.5">
-                      {ACCESSORY_LABELS.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => {
-                            sound.playWoodTap(410, 0.05);
-                            setAvatar((a) => ({ ...a, accessory: item.id }));
-                          }}
-                          className={`py-1.5 px-2 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap ${
-                            avatar.accessory === item.id
-                              ? 'bg-amber-600/25 border-amber-400/60 text-amber-200'
-                              : 'bg-[#23150d] border-amber-200/10 text-amber-100/70 hover:text-amber-100'
-                          }`}
-                        >
-                          {item.label}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                    {avatarTab === 'style' && (
+                      <div className="space-y-2.5">
+                        {/* Jacket colors */}
+                        <div className="space-y-1">
+                          <span className="block text-[11px] text-amber-200/60">Kıyafet Rengi</span>
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {JACKET_COLORS.map((col) => (
+                              <button
+                                key={col}
+                                type="button"
+                                onClick={() => setAvatar((a) => ({ ...a, jacketColor: col }))}
+                                aria-label="Kıyafet rengi"
+                                style={{ backgroundColor: col }}
+                                className={`w-5 h-5 rounded-full border border-white/15 transition-transform ${
+                                  avatar.jacketColor === col
+                                    ? 'ring-2 ring-amber-300 scale-110'
+                                    : 'opacity-80 hover:opacity-100'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Facial hair */}
+                        <div className="space-y-1">
+                          <span className="block text-[11px] text-amber-200/60">Sakal &amp; Bıyık</span>
+                          <div className="grid grid-cols-3 gap-1">
+                            {FACIAL_HAIR_LABELS.map((item) => (
+                              <button
+                                key={item.id}
+                                type="button"
+                                onClick={() => {
+                                  sound.playWoodTap(410, 0.05);
+                                  setAvatar((a) => ({ ...a, facialHair: item.id }));
+                                }}
+                                className={`py-1 px-2 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                                  avatar.facialHair === item.id
+                                    ? 'bg-amber-600/25 border-amber-400/60 text-amber-200'
+                                    : 'bg-[#23150d] border-amber-200/10 text-amber-100/70 hover:text-amber-100'
+                                }`}
+                              >
+                                {item.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    )}
+
+                    {avatarTab === 'accessory' && (
+                      <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                        {ACCESSORY_LABELS.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => {
+                              sound.playWoodTap(410, 0.05);
+                              setAvatar((a) => ({ ...a, accessory: item.id }));
+                            }}
+                            className={`py-1.5 px-2 rounded-md text-[11px] font-medium border transition-colors whitespace-nowrap ${
+                              avatar.accessory === item.id
+                                ? 'bg-amber-600/25 border-amber-400/60 text-amber-200'
+                                : 'bg-[#23150d] border-amber-200/10 text-amber-100/70 hover:text-amber-100'
+                            }`}
+                          >
+                            {item.label}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -658,7 +660,7 @@ export function TitleScreen({
             <button
               type="submit"
               disabled={!connected}
-              className="w-full flex items-center justify-center gap-2 py-3 px-5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-[#180f0a] font-bold text-sm transition-colors shadow-lg whitespace-nowrap"
+              className="w-full flex items-center justify-center gap-2 py-3 mland:py-2 px-5 rounded-xl bg-amber-600 hover:bg-amber-500 disabled:opacity-50 text-[#180f0a] font-bold text-sm mland:text-xs transition-colors shadow-lg whitespace-nowrap"
             >
               {!connected
                 ? 'Sunucuya Bağlanılıyor...'
@@ -672,7 +674,7 @@ export function TitleScreen({
       </div>
 
       {/* Single flat control-hint line at bottom */}
-      <div className="relative z-10 px-6 py-3 text-xs text-amber-200/60 flex flex-wrap items-center justify-between gap-2">
+      <div className="relative z-10 px-6 py-3 mland:hidden text-xs text-amber-200/60 flex flex-wrap items-center justify-between gap-2">
         <span>Dokun / WASD Yürü · Masaya Tıkla Otur · E Etkileşim · Özel Oda Kodu</span>
         <span>Sadece kod ile arkadaşlarınla</span>
       </div>

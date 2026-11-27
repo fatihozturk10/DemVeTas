@@ -63,17 +63,19 @@ function CardBack({ compact = false }: { compact?: boolean }) {
   return (
     <div
       className={`relative rounded-xl border border-amber-200/40 bg-gradient-to-br from-[#7c1d24] via-[#5c1219] to-[#3f0c11] shadow-md select-none overflow-hidden ${
-        compact ? 'w-9 h-13 rounded-md' : 'w-[74px] h-[106px] sm:w-[88px] sm:h-[126px]'
+        compact
+          ? 'w-9 h-13 mland:w-6 mland:h-8 rounded-md'
+          : 'w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] mland:w-[54px] mland:h-[76px] mland:rounded-lg'
       }`}
     >
       <div
         className={`absolute inset-1 rounded-lg border border-amber-300/35 flex items-center justify-center ${
-          compact ? 'inset-0.5 rounded-sm' : ''
+          compact ? 'inset-0.5 rounded-sm' : 'mland:inset-0.5 mland:rounded-md'
         }`}
       >
         <div
           className={`border border-amber-300/25 rotate-45 ${
-            compact ? 'w-3 h-3' : 'w-8 h-8 sm:w-9 sm:h-9'
+            compact ? 'w-3 h-3 mland:w-2 mland:h-2' : 'w-8 h-8 sm:w-9 sm:h-9 mland:w-5 mland:h-5'
           }`}
         />
       </div>
@@ -100,8 +102,8 @@ function CardFace({
 
   const sizeClass =
     size === 'lg'
-      ? 'w-[74px] h-[108px] sm:w-[88px] sm:h-[128px] p-1.5 sm:p-2'
-      : 'w-[70px] h-[100px] sm:w-[84px] sm:h-[120px] p-1.5 sm:p-2';
+      ? 'w-[74px] h-[108px] sm:w-[88px] sm:h-[128px] mland:w-[58px] mland:h-[82px] mland:rounded-lg p-1.5 sm:p-2 mland:p-1'
+      : 'w-[70px] h-[100px] sm:w-[84px] sm:h-[120px] mland:w-[54px] mland:h-[76px] mland:rounded-lg p-1.5 sm:p-2 mland:p-1';
 
   return (
     <button
@@ -110,14 +112,14 @@ function CardFace({
       disabled={disabled || !interactive}
       className={`relative flex flex-col justify-between rounded-xl border border-[#d6c3a3] bg-gradient-to-b from-[#fffdf8] via-[#faf4e8] to-[#eee0c6] shadow-lg select-none transition-transform duration-150 ${sizeClass} ${
         interactive && !disabled
-          ? 'cursor-pointer hover:-translate-y-3 hover:shadow-2xl hover:border-amber-400 active:translate-y-0'
+          ? 'cursor-pointer hover:-translate-y-3 mland:hover:-translate-y-1.5 hover:shadow-2xl hover:border-amber-400 active:translate-y-0'
           : 'cursor-default'
       }`}
     >
       {/* Top-left rank & suit */}
       <div className={`flex flex-col items-center leading-none self-start ${colorClass}`}>
-        <span className="font-mono-num font-bold text-sm sm:text-base">{card.rank}</span>
-        <span className="text-xs sm:text-sm -mt-0.5">{sym}</span>
+        <span className="font-mono-num font-bold text-sm sm:text-base mland:text-xs">{card.rank}</span>
+        <span className="text-xs sm:text-sm mland:text-[10px] -mt-0.5">{sym}</span>
       </div>
 
       {/* Center suit pip */}
@@ -127,8 +129,8 @@ function CardFace({
         <span
           className={
             card.rank === 'J' || card.rank === 'Q' || card.rank === 'K' || card.rank === 'A'
-              ? 'text-3xl sm:text-4xl font-bold drop-shadow-xs'
-              : 'text-2xl sm:text-3xl opacity-90'
+              ? 'text-3xl sm:text-4xl mland:text-xl font-bold drop-shadow-xs'
+              : 'text-2xl sm:text-3xl mland:text-lg opacity-90'
           }
         >
           {sym}
@@ -139,8 +141,8 @@ function CardFace({
       <div
         className={`flex flex-col items-center leading-none self-end rotate-180 ${colorClass}`}
       >
-        <span className="font-mono-num font-bold text-sm sm:text-base">{card.rank}</span>
-        <span className="text-xs sm:text-sm -mt-0.5">{sym}</span>
+        <span className="font-mono-num font-bold text-sm sm:text-base mland:text-xs">{card.rank}</span>
+        <span className="text-xs sm:text-sm mland:text-[10px] -mt-0.5">{sym}</span>
       </div>
     </button>
   );
@@ -216,10 +218,10 @@ export function PistiBoard({
   const shownHiddenBacks = Math.min(state.hiddenCenterCount, 3);
 
   return (
-    <div className="flex flex-col justify-between gap-2.5 w-full h-full max-w-4xl mx-auto px-2 py-1">
+    <div className="flex flex-col justify-between gap-2.5 mland:gap-1 w-full h-full max-w-4xl mland:max-w-full mx-auto px-2 py-1 mland:px-0 mland:py-0">
       {/* Top Score & Match Progress Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-[#18110c]/95 border border-amber-200/12 text-xs">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 mland:px-2.5 mland:py-1 rounded-xl bg-[#18110c]/95 border border-amber-200/12 text-xs mland:text-[11px]">
+        <div className="flex flex-wrap items-center gap-x-3 mland:gap-x-2 gap-y-0.5">
           {state.teamScores ? (
             <>
               <span className="text-amber-200 font-semibold font-mono-num">
@@ -257,13 +259,13 @@ export function PistiBoard({
           )}
         </div>
 
-        <div className="text-amber-200/65 font-mono-num">
-          El {state.roundNumber} · Hedef {state.options.targetScore} Puan
+        <div className="text-amber-200/65 font-mono-num whitespace-nowrap">
+          El {state.roundNumber} · Hedef {state.options.targetScore}
         </div>
       </div>
 
       {/* Main Felt Card Arena */}
-      <div className="relative flex-1 min-h-[260px] rounded-2xl border-2 border-[#6a4024] overflow-hidden shadow-2xl flex flex-col justify-between p-3 sm:p-4 bg-[#10472f]">
+      <div className="relative flex-1 min-h-[260px] mland:min-h-0 rounded-2xl mland:rounded-xl border-2 border-[#6a4024] overflow-hidden shadow-2xl flex flex-col justify-between p-3 sm:p-4 mland:p-1.5 bg-[#10472f]">
         <img
           src="/src/assets/images/felt_table_texture_1795690137339.jpg"
           alt="Pişti çuha kart masası"
@@ -273,32 +275,32 @@ export function PistiBoard({
         <div className="absolute inset-0 bg-[#0d3b27]/45 pointer-events-none" />
 
         {/* Opponent Hands Row */}
-        <div className="relative z-10 flex flex-wrap items-center justify-center gap-4 sm:gap-8">
+        <div className="relative z-10 flex flex-wrap items-center justify-center gap-4 sm:gap-8 mland:gap-2">
           {opponentSeats.map((s) => {
             const count = state.handCounts[s] ?? 0;
             const isTurn = state.phase === 'playing' && state.turnSeat === s;
             return (
               <div
                 key={s}
-                className={`flex flex-col items-center gap-1.5 px-3 py-1.5 rounded-xl border transition-colors ${
+                className={`flex flex-col mland:flex-row items-center gap-1.5 mland:gap-2 px-3 py-1.5 mland:px-2 mland:py-0.5 rounded-xl border transition-colors ${
                   isTurn
                     ? 'bg-[#1a110b]/85 border-amber-400/60'
                     : 'bg-[#0a2a1c]/65 border-emerald-200/12'
                 }`}
               >
-                <div className="flex items-center gap-1.5 text-[11px]">
+                <div className="flex items-center gap-1.5 text-[11px] mland:text-[10px]">
                   <span className={isTurn ? 'text-amber-300 font-semibold' : 'text-amber-100/80'}>
                     {seatLabel(s)}
                   </span>
                   <span className="text-amber-200/50 font-mono-num">
-                    · {state.capturedCounts[s] ?? 0} kart
+                    · {state.capturedCounts[s] ?? 0}
                   </span>
                 </div>
-                <div className="flex items-center -space-x-3 h-13">
+                <div className="flex items-center -space-x-3 mland:-space-x-2 h-13 mland:h-8">
                   {count > 0 ? (
                     Array.from({ length: count }).map((_, i) => <CardBack key={i} compact />)
                   ) : (
-                    <span className="text-[10px] text-emerald-100/45 px-2">El boş</span>
+                    <span className="text-[10px] text-emerald-100/45 px-2">Boş</span>
                   )}
                 </div>
               </div>
@@ -307,11 +309,11 @@ export function PistiBoard({
         </div>
 
         {/* Center Deck + Discard Pile */}
-        <div className="relative z-10 flex-1 flex flex-col items-center justify-center py-3">
-          <div className="flex items-center justify-center gap-8 sm:gap-14">
+        <div className="relative z-10 flex-1 flex flex-col items-center justify-center py-3 mland:py-0.5">
+          <div className="flex items-center justify-center gap-8 sm:gap-14 mland:gap-8">
               {/* Remaining Deck Stack */}
-              <div className="flex flex-col items-center gap-1.5">
-                <div className="relative w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] flex items-center justify-center">
+              <div className="flex flex-col items-center gap-1.5 mland:gap-0.5">
+                <div className="relative w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] mland:w-[54px] mland:h-[76px] flex items-center justify-center">
                   {state.deckCount > 0 ? (
                     <>
                       {state.deckCount > 12 && (
@@ -329,21 +331,21 @@ export function PistiBoard({
                       </div>
                     </>
                   ) : (
-                    <div className="w-full h-full rounded-xl border-2 border-dashed border-emerald-200/20 flex items-center justify-center text-[11px] text-emerald-100/45 text-center px-2">
+                    <div className="w-full h-full rounded-xl border-2 border-dashed border-emerald-200/20 flex items-center justify-center text-[11px] mland:text-[10px] text-emerald-100/45 text-center px-2">
                       Son El
                     </div>
                   )}
                 </div>
-                <span className="text-[11px] font-mono-num text-emerald-100/75">
+                <span className="text-[11px] mland:text-[10px] font-mono-num text-emerald-100/75">
                   Deste: {state.deckCount}
                 </span>
               </div>
 
               {/* Center Discard Pile */}
-              <div className="flex flex-col items-center gap-1.5">
-                <div className="relative w-[96px] h-[118px] sm:w-[112px] sm:h-[138px] flex items-center justify-center">
+              <div className="flex flex-col items-center gap-1.5 mland:gap-0.5">
+                <div className="relative w-[96px] h-[118px] sm:w-[112px] sm:h-[138px] mland:w-[70px] mland:h-[80px] flex items-center justify-center">
                   {state.centerCount === 0 ? (
-                    <div className="w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] rounded-xl border-2 border-dashed border-amber-200/25 bg-[#082417]/40 flex items-center justify-center text-xs text-emerald-100/50 text-center px-2">
+                    <div className="w-[74px] h-[106px] sm:w-[88px] sm:h-[126px] mland:w-[54px] mland:h-[76px] rounded-xl border-2 border-dashed border-amber-200/25 bg-[#082417]/40 flex items-center justify-center text-xs mland:text-[10px] text-emerald-100/50 text-center px-2">
                       Orta Boş
                     </div>
                   ) : (
@@ -414,17 +416,17 @@ export function PistiBoard({
         </div>
 
         {/* Live Notice Footer inside Felt */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-xs text-emerald-50/90 pt-1.5 border-t border-emerald-200/12">
-          <span className="font-medium">{state.notice}</span>
-          <span className="text-emerald-200/65 text-[11px]">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 text-xs mland:text-[11px] text-emerald-50/90 pt-1.5 mland:pt-0.5 border-t border-emerald-200/12">
+          <span className="font-medium truncate">{state.notice}</span>
+          <span className="mland:hidden text-emerald-200/65 text-[11px]">
             A=1 · J=1 · Sinek 2=2 · Karo 10=3 · Pişti=10 · Vale Pişti=20 · Fazla Kart=3
           </span>
         </div>
       </div>
 
       {/* Local Player's Hand */}
-      <div className="rounded-xl bg-[#1f130c]/95 border border-amber-200/15 px-3 py-2.5 shadow-2xl">
-        <div className="flex items-center justify-between text-xs mb-2 px-1">
+      <div className="rounded-xl bg-[#1f130c]/95 border border-amber-200/15 px-3 py-2.5 mland:px-2.5 mland:py-1 shadow-2xl">
+        <div className="flex items-center justify-between text-xs mland:text-[11px] mb-2 mland:mb-1 px-1">
           <span className={isMyTurn ? 'text-emerald-400 font-semibold' : 'text-amber-100/70'}>
             {state.mySeat !== null ? seatLabel(state.mySeat) : 'İzleyici'}
             {isMyTurn ? ' · Hamle Sırası Sende — Bir kart seç' : ''}
@@ -439,7 +441,7 @@ export function PistiBoard({
           )}
         </div>
 
-        <div className="flex items-center justify-center gap-2 sm:gap-3.5 min-h-[112px] sm:min-h-[132px]">
+        <div className="flex items-center justify-center gap-2 sm:gap-3.5 mland:gap-2.5 min-h-[112px] sm:min-h-[132px] mland:min-h-[84px]">
           {state.myHand.length === 0 ? (
             <span className="text-xs text-amber-200/45">Elde kart kalmadı</span>
           ) : (
@@ -459,12 +461,12 @@ export function PistiBoard({
 
       {/* Elevated Front-Layer Round / Match Summary Modal */}
       {(state.phase === 'round_finished' || state.phase === 'match_finished') && (
-        <div className="fixed inset-x-0 bottom-0 top-[52px] z-50 flex items-center justify-center p-4 bg-[#100906]/82 overflow-y-auto cafe-scroll">
+        <div className="fixed inset-x-0 bottom-0 top-[52px] mland:top-[40px] z-50 flex items-center justify-center p-4 mland:p-2 bg-[#100906]/82 overflow-y-auto cafe-scroll">
           <motion.div
             initial={{ opacity: 0, scale: 0.94, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="w-full max-w-lg rounded-2xl bg-[#1c120c] border border-amber-300/35 p-5 sm:p-6 text-center space-y-4 shadow-2xl"
+            className="w-full max-w-lg mland:max-h-full mland:overflow-y-auto cafe-scroll rounded-2xl bg-[#1c120c] border border-amber-300/35 p-5 sm:p-6 mland:p-3.5 text-center space-y-4 mland:space-y-2 shadow-2xl"
           >
             <div>
               <div className="font-display text-2xl sm:text-3xl font-bold text-amber-200">

@@ -35,7 +35,10 @@ export interface Okey101FullState {
   openedPairsBySeat: Record<number, number>;
   livePenalties: Record<number, number>;
   turnSideTile: OkeyTile | null;
+  turnSideFromSeat: number | null;
   turnSidePenaltyApplied: boolean;
+  sideObligationMet: boolean;
+  sideDrawBlockedThisTurn: boolean;
   openedThisTurn: boolean;
   tableMelds: TableMeld[];
   winnerSeat: number | null;
@@ -63,6 +66,9 @@ export interface Okey101ClientState {
   requiredMeldPoints: number;
   requiredPairs: number;
   livePenalties: Record<number, number>;
+  mustOpenOrReturnSideTile: boolean;
+  turnSideTileId: string | null;
+  sideDrawBlockedThisTurn: boolean;
   tableMelds: TableMeld[];
   winnerSeat: number | null;
   penalties: Record<number, number>;
@@ -338,7 +344,10 @@ export function createInitialOkey101State(
     openedPairsBySeat: {},
     livePenalties,
     turnSideTile: null,
+    turnSideFromSeat: null,
     turnSidePenaltyApplied: false,
+    sideObligationMet: false,
+    sideDrawBlockedThisTurn: false,
     openedThisTurn: false,
     tableMelds: [],
     winnerSeat: null,
@@ -387,6 +396,16 @@ export function projectOkey101State(
     requiredMeldPoints: thresholds.requiredMeldPoints,
     requiredPairs: thresholds.requiredPairs,
     livePenalties: full.livePenalties,
+    mustOpenOrReturnSideTile:
+      full.phase === 'action' && full.turnSideTile !== null && !full.sideObligationMet,
+    turnSideTileId:
+      effectiveSeat === turnSeat &&
+      full.phase === 'action' &&
+      full.turnSideTile !== null &&
+      !full.sideObligationMet
+        ? full.turnSideTile.id
+        : null,
+    sideDrawBlockedThisTurn: full.sideDrawBlockedThisTurn,
     tableMelds: full.tableMelds,
     winnerSeat: full.winnerSeat,
     penalties: full.penalties,
@@ -483,7 +502,10 @@ export function applyOkey101Action(
         deck,
         hands,
         turnSideTile: null,
+        turnSideFromSeat: null,
         turnSidePenaltyApplied: false,
+        sideObligationMet: false,
+        sideDrawBlockedThisTurn: false,
         openedThisTurn: false,
         phase: 'action',
         notice: 'Ortadan taş çekildi. El açabilir, işleyebilir veya taş atabilirsin.',
@@ -493,6 +515,12 @@ export function applyOkey101Action(
 
   if (kind === 'draw_discard') {
     if (state.phase !== 'draw') return { state, error: 'Şu an yandan taş çekilemez.' };
+    if (state.sideDrawBlockedThisTurn) {
+      return {
+        state,
+        error: 'Yandaki taşı geri bıraktığın için bu tur ortadan taş çekmelisin.',
+      };
+    }
     if (state.lastDiscardSeat === null || state.discards[state.lastDiscardSeat].length === 0) {
       return { state, error: 'Yanda alınacak taş yok.' };
     }
@@ -505,7 +533,7 @@ export function applyOkey101Action(
       [actorSeat]: [...state.hands[actorSeat], drawn],
     };
     const warn = state.options.yandanAlmaCezali
-      ? ' (Yandan alma cezalı: Seri açarsa 10x, Çift açarsa 20x)'
+      ? ' (Yandan alma cezalı: Seri 10x, Çift 20x)'
       : '';
     return {
       state: {
@@ -513,10 +541,97 @@ export function applyOkey101Action(
         discards,
         hands,
         turnSideTile: drawn,
+        turnSideFromSeat: fromSeat,
         turnSidePenaltyApplied: false,
+        sideObligationMet: false,
+        sideDrawBlockedThisTurn: false,
         openedThisTurn: false,
         phase: 'action',
-        notice: `Yandaki taş alındı.${warn}`,
+        notice: `Yandan taş alındı! Bu tur el açmak zorunlu; açamıyorsan taşı geri bırakıp ortadan çek.${warn}`,
+      },
+    };
+  }
+
+  if (kind === 'return_side_tile') {
+    if (
+      state.phase !== 'action' ||
+      !state.turnSideTile ||
+      state.turnSideFromSeat === null ||
+      state.sideObligationMet
+    ) {
+      return { state, error: 'Geri bırakılacak yan taş yok.' };
+    }
+
+    const sideTile = state.turnSideTile;
+    const fromSeat = state.turnSideFromSeat;
+    const hand = state.hands[actorSeat];
+    if (!hand.some((t) => t.id === sideTile.id)) {
+      return { state, error: 'Yandan alınan taş elinde bulunamadı.' };
+    }
+
+    const handWithoutSide = hand.filter((t) => t.id !== sideTile.id);
+    const restoredDiscards = {
+      ...state.discards,
+      [fromSeat]: [...(state.discards[fromSeat] ?? []), sideTile],
+    };
+
+    const drawFromDeck = Boolean(action.drawFromDeck);
+    if (drawFromDeck) {
+      if (state.deck.length === 0) {
+        return {
+          state: finishOkeyRound(
+            {
+              ...state,
+              hands: { ...state.hands, [actorSeat]: handWithoutSide },
+              discards: restoredDiscards,
+              lastDiscardSeat: fromSeat,
+              turnSideTile: null,
+              turnSideFromSeat: null,
+              turnSidePenaltyApplied: false,
+              sideObligationMet: false,
+              sideDrawBlockedThisTurn: false,
+            },
+            null,
+            'Yandaki taş geri bırakıldı ancak ortada taş kalmadı! Puanlar hesaplandı.'
+          ),
+        };
+      }
+
+      const deck = [...state.deck];
+      const drawn = deck.pop()!;
+      return {
+        state: {
+          ...state,
+          deck,
+          hands: { ...state.hands, [actorSeat]: [...handWithoutSide, drawn] },
+          discards: restoredDiscards,
+          lastDiscardSeat: fromSeat,
+          turnSideTile: null,
+          turnSideFromSeat: null,
+          turnSidePenaltyApplied: false,
+          sideObligationMet: false,
+          sideDrawBlockedThisTurn: false,
+          openedThisTurn: false,
+          phase: 'action',
+          notice: 'Yandaki taş geri bırakıldı ve ortadan taş çekildi.',
+        },
+      };
+    }
+
+    return {
+      state: {
+        ...state,
+        hands: { ...state.hands, [actorSeat]: handWithoutSide },
+        discards: restoredDiscards,
+        lastDiscardSeat: fromSeat,
+        turnSideTile: null,
+        turnSideFromSeat: null,
+        turnSidePenaltyApplied: false,
+        sideObligationMet: false,
+        sideDrawBlockedThisTurn: true,
+        openedThisTurn: false,
+        phase: 'draw',
+        notice: 'Yandaki taş geri bırakıldı. Şimdi ortadan taş çekmelisin.',
       },
     };
   }
@@ -598,6 +713,7 @@ export function applyOkey101Action(
       openedScoreBySeat,
       livePenalties,
       turnSidePenaltyApplied,
+      sideObligationMet: state.turnSideTile ? true : state.sideObligationMet,
       openedThisTurn: state.openedThisTurn || !alreadyOpened,
       tableMelds: [...state.tableMelds, ...newMelds],
       notice: alreadyOpened
@@ -687,6 +803,7 @@ export function applyOkey101Action(
       openedPairsBySeat,
       livePenalties,
       turnSidePenaltyApplied,
+      sideObligationMet: state.turnSideTile ? true : state.sideObligationMet,
       openedThisTurn: state.openedThisTurn || !alreadyOpened,
       tableMelds: [...state.tableMelds, ...newMelds],
       notice: `${groups.length} çift ile el açıldı!${penaltyMsg}`,
@@ -720,6 +837,22 @@ export function applyOkey101Action(
       return { state, error: 'Bu taş seçilen per/seriye uymuyor.' };
     }
 
+    const livePenalties = { ...state.livePenalties };
+    let penaltyMsg = '';
+    let turnSidePenaltyApplied = state.turnSidePenaltyApplied;
+    if (
+      state.options.yandanAlmaCezali &&
+      state.turnSideTile &&
+      !turnSidePenaltyApplied
+    ) {
+      const val = sideTileNumericValue(state.turnSideTile, state.okeyNumber);
+      const mult = state.openedByPairs.includes(actorSeat) ? 20 : 10;
+      const pen = val * mult;
+      livePenalties[actorSeat] = (livePenalties[actorSeat] ?? 0) + pen;
+      turnSidePenaltyApplied = true;
+      penaltyMsg = ` · Yandan alma (${mult}x): +${pen} ceza!`;
+    }
+
     const updatedMelds = [...state.tableMelds];
     updatedMelds[meldIdx] = {
       ...targetMeld,
@@ -730,8 +863,11 @@ export function applyOkey101Action(
     const nextState: Okey101FullState = {
       ...state,
       hands: { ...state.hands, [actorSeat]: remainingHand },
+      livePenalties,
+      turnSidePenaltyApplied,
+      sideObligationMet: state.turnSideTile ? true : state.sideObligationMet,
       tableMelds: updatedMelds,
-      notice: 'Taş masaya işlendi!',
+      notice: `Taş masaya işlendi!${penaltyMsg}`,
     };
     if (remainingHand.length === 0) {
       return {
@@ -748,6 +884,15 @@ export function applyOkey101Action(
 
   if (kind === 'discard') {
     if (state.phase !== 'action') return { state, error: 'Önce taş çekmelisin.' };
+    if (state.turnSideTile !== null && !state.sideObligationMet) {
+      const alreadyOpened = state.openedSeats.includes(actorSeat);
+      return {
+        state,
+        error: alreadyOpened
+          ? 'Yandan taş aldığın için bu tur masaya taş açmalı veya işlemelisin. Yapamıyorsan taşı geri bırakıp ortadan çek.'
+          : 'Yandan taş aldığın için bu tur el açmak zorunlu. Açamıyorsan taşı geri bırakıp ortadan çek.',
+      };
+    }
     const tileId = String(action.tileId ?? '');
     const hand = state.hands[actorSeat];
     const tile = hand.find((t) => t.id === tileId);
@@ -761,20 +906,6 @@ export function applyOkey101Action(
 
     const livePenalties = { ...state.livePenalties };
     const penaltyNotes: string[] = [];
-
-    // If player took from side and didn't open yet, apply yandan alma penalty on discard
-    if (
-      state.options.yandanAlmaCezali &&
-      state.turnSideTile &&
-      !state.turnSidePenaltyApplied
-    ) {
-      const val = sideTileNumericValue(state.turnSideTile, state.okeyNumber);
-      const isPairPlayer = state.openedByPairs.includes(actorSeat);
-      const mult = isPairPlayer ? 20 : 10;
-      const pen = val * mult;
-      livePenalties[actorSeat] = (livePenalties[actorSeat] ?? 0) + pen;
-      penaltyNotes.push(`Yandan alma (${mult}x): +${pen} ceza`);
-    }
 
     // İşlek atma cezalı: discarding a tile that fits any opened table meld (+101)
     if (state.options.islekAtmaCezali && remainingHand.length > 0 && state.tableMelds.length > 0) {
@@ -795,7 +926,10 @@ export function applyOkey101Action(
       discards,
       livePenalties,
       turnSideTile: null,
+      turnSideFromSeat: null,
       turnSidePenaltyApplied: false,
+      sideObligationMet: false,
+      sideDrawBlockedThisTurn: false,
       openedThisTurn: false,
       lastDiscardSeat: actorSeat,
     };

@@ -1,16 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  ArtAuctionOptions,
   AvatarConfig,
   CafePlayer,
   CardGameType,
   ClientMessage,
+  DiceGameType,
   DostKazigiOptions,
+  DrawingGameType,
   DrinkType,
+  ExquisiteCorpseOptions,
+  FakeArtistOptions,
+  FarkleOptions,
   Okey101Options,
   PictionaryOptions,
   PistiOptions,
+  ScribbleArtOptions,
   ServerMessage,
   TableSession,
+  TelephoneOptions,
 } from '../shared/types';
 import { sound } from '../game/sound';
 
@@ -294,7 +302,15 @@ export function useCafeSocket() {
       cardGame?: CardGameType;
       pistiOptions?: Partial<PistiOptions>;
       dostKazigiOptions?: Partial<DostKazigiOptions>;
+      drawingGame?: DrawingGameType;
       pictionaryOptions?: Partial<PictionaryOptions>;
+      fakeArtistOptions?: Partial<FakeArtistOptions>;
+      telephoneOptions?: Partial<TelephoneOptions>;
+      exquisiteCorpseOptions?: Partial<ExquisiteCorpseOptions>;
+      artAuctionOptions?: Partial<ArtAuctionOptions>;
+      scribbleArtOptions?: Partial<ScribbleArtOptions>;
+      diceGame?: DiceGameType;
+      farkleOptions?: Partial<FarkleOptions>;
     }) => {
       sound.playWoodTap(440, 0.07);
       send({ type: 'table:update_options', ...payload });

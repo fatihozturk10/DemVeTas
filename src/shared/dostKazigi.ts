@@ -1,8 +1,8 @@
-import type { CardRank, CardSuit, PlayingCard } from './pisti';
+import type { CardRank, CardSuit, PlayingCard } from './pisti.ts';
 import {
   DEFAULT_DOST_KAZIGI_OPTIONS,
   type DostKazigiOptions,
-} from './types';
+} from './types.ts';
 
 export interface DostKazigiEvent {
   seq: number;

@@ -8,6 +8,7 @@ import {
   RotateCcw,
   Send,
   Sparkles,
+  Undo2,
 } from 'lucide-react';
 import {
   validateOkeyLayoff,
@@ -219,6 +220,7 @@ function TileVisual({
   rack,
   dragging,
   flipped,
+  fromSide,
 }: {
   tile: OkeyTile;
   okeyColor?: OkeyColor;
@@ -229,15 +231,16 @@ function TileVisual({
   rack?: boolean;
   dragging?: boolean;
   flipped?: boolean;
+  fromSide?: boolean;
 }) {
   const colorClass = tile.isFake ? 'text-purple-700' : COLOR_TEXT[tile.color as OkeyColor];
   const dotClass = tile.isFake ? 'bg-purple-600' : COLOR_DOT[tile.color as OkeyColor];
 
   const sizeClass = small
-    ? 'w-7 h-10 py-1 px-0.5 text-xs'
+    ? 'w-7 h-10 mland:w-6 mland:h-8 py-1 mland:py-0.5 px-0.5 text-xs mland:text-[10px]'
     : rack
-    ? 'w-full h-12 sm:h-14 py-1 px-0.5 text-sm sm:text-base'
-    : 'w-10 h-14 sm:w-11 sm:h-[62px] py-1.5 px-1 text-base sm:text-lg';
+    ? 'w-full h-12 sm:h-14 mland:h-9 py-1 mland:py-0.5 px-0.5 text-sm sm:text-base mland:text-xs'
+    : 'w-10 h-14 sm:w-11 sm:h-[62px] mland:w-8 mland:h-11 py-1.5 mland:py-0.5 px-1 text-base sm:text-lg mland:text-xs';
 
   const stateClass = dragging
     ? 'scale-110 -rotate-2 shadow-2xl ring-2 ring-amber-300'
@@ -245,6 +248,8 @@ function TileVisual({
     ? '-translate-y-2 ring-2 ring-amber-400 shadow-lg'
     : staged
     ? 'opacity-40 scale-95'
+    : fromSide
+    ? 'ring-2 ring-emerald-400/85 shadow-md'
     : 'shadow-sm';
 
   if (flipped) {
@@ -614,7 +619,14 @@ export function Okey101Board({
   };
 
   const handleDiscard = () => {
-    if (!isMyTurn || state.phase !== 'action' || activeSelected.length !== 1) return;
+    if (
+      !isMyTurn ||
+      state.phase !== 'action' ||
+      state.mustOpenOrReturnSideTile ||
+      activeSelected.length !== 1
+    ) {
+      return;
+    }
     sound.playTileClink();
     onAction({ kind: 'discard', tileId: activeSelected[0] });
     setSelectedIds([]);
@@ -643,14 +655,31 @@ export function Okey101Board({
   const myDiscardTile =
     myDiscardPile.length > 0 ? myDiscardPile[myDiscardPile.length - 1] : null;
 
-  const canDrawFromDeck = isMyTurn && state.phase === 'draw' && state.deckCount > 0;
+  const mustOpenOrReturnSide = Boolean(isMyTurn && state.mustOpenOrReturnSideTile);
+  const canDrawFromDeck =
+    isMyTurn &&
+    ((state.phase === 'draw' && state.deckCount > 0) || mustOpenOrReturnSide);
   const canDrawFromLeft =
     isMyTurn &&
     state.phase === 'draw' &&
+    !state.sideDrawBlockedThisTurn &&
     state.lastDiscardSeat !== null &&
     (state.discards[state.lastDiscardSeat]?.length ?? 0) > 0 &&
     (state.lastDiscardSeat === leftSeat || leftDiscardTile !== null);
-  const canDiscardNow = isMyTurn && state.phase === 'action' && activeSelected.length === 1;
+  const canReturnToLeft = mustOpenOrReturnSide;
+  const canDiscardNow =
+    isMyTurn &&
+    state.phase === 'action' &&
+    !mustOpenOrReturnSide &&
+    activeSelected.length === 1;
+
+  const handleReturnSideTile = (drawFromDeck: boolean) => {
+    if (!mustOpenOrReturnSide) return;
+    sound.playTileClink();
+    setSelectedIds([]);
+    setStagedGroups([]);
+    onAction({ kind: 'return_side_tile', drawFromDeck });
+  };
 
   const requiredPts = state.requiredMeldPoints ?? 101;
   const requiredPairs = state.requiredPairs ?? 5;
@@ -698,11 +727,11 @@ export function Okey101Board({
   const draggingTile = drag?.isDragging ? tileMap.get(drag.tileId) ?? null : null;
 
   return (
-    <div className="flex flex-col justify-between gap-2 w-full h-full max-w-5xl mx-auto px-2 py-1">
+    <div className="flex flex-col justify-between gap-2 mland:gap-1 w-full h-full max-w-5xl mland:max-w-full mx-auto px-2 py-1 mland:px-0 mland:py-0">
       {/* Top Seats, Penalties & Indicator Bar */}
-      <div className="flex flex-col gap-1 px-3 py-2 rounded-xl bg-[#18110c]/90 border border-amber-200/12 text-xs">
+      <div className="flex flex-col mland:flex-row mland:items-center mland:justify-between gap-1 px-3 py-2 mland:px-2.5 mland:py-1 rounded-xl bg-[#18110c]/90 border border-amber-200/12 text-xs mland:text-[11px]">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="flex flex-wrap items-center gap-x-3 mland:gap-x-2 gap-y-0.5">
             {state.activeSeats.map((s) => {
               const isTurn = state.turnSeat === s && state.phase !== 'finished';
               const opened = state.openedSeats.includes(s);
@@ -729,13 +758,13 @@ export function Okey101Board({
         </div>
 
         {/* Unboxed active rule summary line */}
-        <div className="text-[11px] text-amber-200/55 truncate">
+        <div className="text-[11px] mland:text-[10px] text-amber-200/55 truncate mland:max-w-[200px]">
           {activeRuleSummary}
         </div>
       </div>
 
       {/* Center Emerald Felt Table Area */}
-      <div className="relative flex-1 min-h-[165px] rounded-2xl border-2 border-[#6a4024] overflow-hidden shadow-2xl flex flex-col justify-between p-2.5 sm:p-3 bg-[#10472f]">
+      <div className="relative flex-1 min-h-[165px] mland:min-h-0 rounded-2xl mland:rounded-xl border-2 border-[#6a4024] overflow-hidden shadow-2xl flex flex-col justify-between p-2.5 sm:p-3 mland:p-1.5 bg-[#10472f]">
         <img
           src="/src/assets/images/felt_table_texture_1795690137339.jpg"
           alt="Okey 101 çuha masa yüzeyi"
@@ -745,26 +774,38 @@ export function Okey101Board({
         <div className="absolute inset-0 bg-[#0d3b27]/45 pointer-events-none" />
 
         {/* 3-Zone Physical Okey Felt Strip: Left Discard · Center Deck + Gösterge & Okey · Right My Discard */}
-        <div className="relative z-10 grid grid-cols-[auto_1fr_auto] items-center gap-2 sm:gap-4 pb-2 border-b border-emerald-200/15">
+        <div className="relative z-10 grid grid-cols-[auto_1fr_auto] items-center gap-2 sm:gap-4 mland:gap-2 pb-2 mland:pb-1 border-b border-emerald-200/15">
           {/* LEFT: Soldan Atılan Taş (Previous Player's Discard) */}
-          <div className="flex flex-col items-center gap-1">
-            <span className="text-[10px] font-medium text-emerald-100/75 whitespace-nowrap max-w-[84px] truncate">
+          <div className="flex flex-col items-center gap-1 mland:gap-0.5">
+            <span className="text-[10px] mland:hidden font-medium text-emerald-100/75 whitespace-nowrap max-w-[84px] truncate">
               Soldan ({seatLabel(leftSeat)})
             </span>
             <button
               type="button"
-              disabled={!canDrawFromLeft}
+              disabled={!canDrawFromLeft && !canReturnToLeft}
               onClick={() => {
+                if (canReturnToLeft) {
+                  handleReturnSideTile(false);
+                  return;
+                }
                 if (!canDrawFromLeft) return;
                 sound.playTileClink();
                 onAction({ kind: 'draw_discard' });
               }}
-              className={`relative flex items-center justify-center w-12 h-16 sm:w-14 sm:h-[70px] rounded-lg border-2 transition-all ${
-                canDrawFromLeft
+              className={`relative flex items-center justify-center w-12 h-16 sm:w-14 sm:h-[70px] mland:w-10 mland:h-12 rounded-lg border-2 transition-all ${
+                canReturnToLeft
+                  ? 'border-amber-300 bg-amber-900/45 ring-2 ring-amber-400/70 cursor-pointer hover:scale-105 shadow-lg'
+                  : canDrawFromLeft
                   ? 'border-emerald-300 bg-emerald-900/50 ring-2 ring-emerald-400/60 cursor-pointer hover:scale-105 shadow-lg'
                   : 'border-emerald-200/20 bg-[#08291b]/55 cursor-default'
               }`}
-              title={canDrawFromLeft ? 'Soldan atılan taşı al' : 'Soldan atılan taş'}
+              title={
+                canReturnToLeft
+                  ? 'Yandan aldığın taşı geri bırak'
+                  : canDrawFromLeft
+                  ? 'Soldan atılan taşı al'
+                  : 'Soldan atılan taş'
+              }
             >
               {leftDiscardTile ? (
                 <TileVisual
@@ -773,7 +814,7 @@ export function Okey101Board({
                   okeyNumber={state.okeyNumber}
                 />
               ) : (
-                <span className="text-[10px] text-emerald-100/35">Boş</span>
+                <span className="text-[10px] mland:text-[9px] text-emerald-100/35">Boş</span>
               )}
               {leftDiscardPile.length > 1 && (
                 <span className="absolute -bottom-1.5 -right-1.5 px-1 rounded bg-[#160e09] border border-amber-200/25 text-[9px] font-mono-num text-amber-200">
@@ -782,50 +823,66 @@ export function Okey101Board({
               )}
             </button>
             <span
-              className={`text-[10px] font-semibold ${
-                canDrawFromLeft ? 'text-emerald-300' : 'text-emerald-100/45'
+              className={`text-[10px] mland:text-[9px] font-semibold ${
+                canReturnToLeft
+                  ? 'text-amber-300'
+                  : canDrawFromLeft
+                  ? 'text-emerald-300'
+                  : 'text-emerald-100/45'
               }`}
             >
-              {canDrawFromLeft ? 'Yandan Al' : 'Sol Yığın'}
+              {canReturnToLeft ? 'Geri Bırak' : canDrawFromLeft ? 'Yandan Al' : 'Sol'}
             </span>
           </div>
 
           {/* CENTER: Ortadaki Taş Destesi + Gösterge & Okey Taşı */}
-          <div className="flex flex-col items-center gap-1.5 min-w-0">
-            <div className="flex items-center justify-center gap-2.5 sm:gap-5">
+          <div className="flex flex-col items-center gap-1.5 mland:gap-0.5 min-w-0">
+            <div className="flex items-center justify-center gap-2.5 sm:gap-5 mland:gap-3">
               {/* Draw Stack (Ortadaki Taş) */}
-              <div className="flex flex-col items-center gap-1">
+              <div className="flex flex-col items-center gap-1 mland:gap-0.5">
                 <button
                   type="button"
                   disabled={!canDrawFromDeck}
                   onClick={() => {
+                    if (mustOpenOrReturnSide) {
+                      handleReturnSideTile(true);
+                      return;
+                    }
                     if (!canDrawFromDeck) return;
                     sound.playTileClink();
                     onAction({ kind: 'draw_deck' });
                   }}
-                  className={`relative flex flex-col items-center justify-center w-11 h-14 sm:w-12 sm:h-[62px] rounded-md border-2 transition-all ${
+                  className={`relative flex flex-col items-center justify-center w-11 h-14 sm:w-12 sm:h-[62px] mland:w-9 mland:h-11 rounded-md border-2 transition-all ${
                     canDrawFromDeck
                       ? 'bg-gradient-to-b from-[#fff7e2] to-[#e6cfa3] border-amber-400 text-[#2b170b] ring-2 ring-amber-400/70 cursor-pointer hover:-translate-y-1 shadow-xl'
                       : 'bg-gradient-to-b from-[#e6d7ba] to-[#c9b28b] border-[#8b7350] text-[#3a2416] opacity-80 cursor-not-allowed shadow-md'
                   }`}
-                  title="Ortadan taş çek"
+                  title={
+                    mustOpenOrReturnSide
+                      ? 'Yandan aldığın taşı geri bırak ve ortadan taş çek'
+                      : 'Ortadan taş çek'
+                  }
                 >
-                  <Layers className="w-3.5 h-3.5 opacity-70" />
-                  <span className="font-mono-num font-extrabold text-sm leading-none mt-0.5">
+                  <Layers className="w-3.5 h-3.5 mland:w-3 mland:h-3 opacity-70" />
+                  <span className="font-mono-num font-extrabold text-sm mland:text-xs leading-none mt-0.5">
                     {state.deckCount}
                   </span>
                 </button>
                 <span
-                  className={`text-[10px] font-semibold whitespace-nowrap ${
+                  className={`text-[10px] mland:text-[9px] font-semibold whitespace-nowrap ${
                     canDrawFromDeck ? 'text-amber-300' : 'text-emerald-100/55'
                   }`}
                 >
-                  {canDrawFromDeck ? 'Ortadan Çek' : 'Taş Destesi'}
+                  {mustOpenOrReturnSide
+                    ? 'Bırak & Çek'
+                    : canDrawFromDeck
+                    ? 'Ortadan Çek'
+                    : 'Deste'}
                 </span>
               </div>
 
               {/* Physical Gösterge Tile */}
-              <div className="flex flex-col items-center gap-1">
+              <div className="flex flex-col items-center gap-1 mland:gap-0.5">
                 <div className="pointer-events-none">
                   <TileVisual
                     tile={state.indicator}
@@ -833,21 +890,21 @@ export function Okey101Board({
                     okeyNumber={state.okeyNumber}
                   />
                 </div>
-                <span className="text-[10px] font-medium text-emerald-100/70">Gösterge</span>
+                <span className="text-[10px] mland:text-[9px] font-medium text-emerald-100/70">Gösterge</span>
               </div>
             </div>
           </div>
 
           {/* RIGHT: Sağa Attığımız Taş (Local Player's Discard Pile) */}
-          <div className="flex flex-col items-center gap-1">
-            <span className="text-[10px] font-medium text-emerald-100/75 whitespace-nowrap">
+          <div className="flex flex-col items-center gap-1 mland:gap-0.5">
+            <span className="text-[10px] mland:hidden font-medium text-emerald-100/75 whitespace-nowrap">
               Sağa Attığın
             </span>
             <button
               type="button"
               disabled={!canDiscardNow}
               onClick={handleDiscard}
-              className={`relative flex items-center justify-center w-12 h-16 sm:w-14 sm:h-[70px] rounded-lg border-2 transition-all ${
+              className={`relative flex items-center justify-center w-12 h-16 sm:w-14 sm:h-[70px] mland:w-10 mland:h-12 rounded-lg border-2 transition-all ${
                 canDiscardNow
                   ? 'border-red-400 bg-red-950/45 ring-2 ring-red-400/60 cursor-pointer hover:scale-105 shadow-lg'
                   : 'border-emerald-200/20 bg-[#08291b]/55 cursor-default'
@@ -861,7 +918,7 @@ export function Okey101Board({
                   okeyNumber={state.okeyNumber}
                 />
               ) : (
-                <span className="text-[10px] text-emerald-100/35">Boş</span>
+                <span className="text-[10px] mland:text-[9px] text-emerald-100/35">Boş</span>
               )}
               {myDiscardPile.length > 1 && (
                 <span className="absolute -bottom-1.5 -right-1.5 px-1 rounded bg-[#160e09] border border-amber-200/25 text-[9px] font-mono-num text-amber-200">
@@ -870,17 +927,17 @@ export function Okey101Board({
               )}
             </button>
             <span
-              className={`text-[10px] font-semibold ${
+              className={`text-[10px] mland:text-[9px] font-semibold ${
                 canDiscardNow ? 'text-red-300' : 'text-emerald-100/45'
               }`}
             >
-              {canDiscardNow ? 'Buraya At' : 'Sağ Yığın'}
+              {canDiscardNow ? 'Buraya At' : 'Sağ'}
             </span>
           </div>
         </div>
 
         {/* Opened Table Melds */}
-        <div className="relative z-10 flex-1 overflow-y-auto cafe-scroll my-2">
+        <div className="relative z-10 flex-1 min-h-0 overflow-y-auto cafe-scroll my-2 mland:my-1">
           {state.phase === 'finished' ? (
             <div className="h-full flex flex-col items-center justify-center gap-3 text-center py-3">
               <div className="text-lg font-display font-bold text-amber-200">
@@ -1013,20 +1070,20 @@ export function Okey101Board({
       </div>
 
       {/* Action Controls Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#1f130c]/95 border border-amber-200/12">
+      <div className="flex flex-wrap mland:flex-nowrap mland:overflow-x-auto cafe-scroll items-center justify-between gap-2 mland:gap-1.5 px-3 py-2 mland:px-2 mland:py-1 rounded-xl bg-[#1f130c]/95 border border-amber-200/12">
         {/* Rack Arrangement & Opening Controls */}
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap mland:flex-nowrap items-center gap-1.5 mland:gap-1 shrink-0">
           <button
             type="button"
             onClick={() => arrangeRack('run')}
-            className="px-2.5 py-1.5 rounded-lg bg-[#332014] hover:bg-[#462c1c] text-amber-100 text-xs font-medium border border-amber-200/15 whitespace-nowrap"
+            className="px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-lg bg-[#332014] hover:bg-[#462c1c] text-amber-100 text-xs mland:text-[11px] font-medium border border-amber-200/15 whitespace-nowrap"
           >
             Seri Diz
           </button>
           <button
             type="button"
             onClick={() => arrangeRack('set')}
-            className="px-2.5 py-1.5 rounded-lg bg-[#332014] hover:bg-[#462c1c] text-amber-100 text-xs font-medium border border-amber-200/15 whitespace-nowrap"
+            className="px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-lg bg-[#332014] hover:bg-[#462c1c] text-amber-100 text-xs mland:text-[11px] font-medium border border-amber-200/15 whitespace-nowrap"
           >
             Per Diz
           </button>
@@ -1041,7 +1098,7 @@ export function Okey101Board({
                 ? 'Sürüklerken yandaki taşları kaydırır'
                 : 'Sürüklerken bırakılan taşla doğrudan yer değiştirir'
             }
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#2b1a10] hover:bg-[#3d2517] text-amber-200 text-xs font-medium border border-amber-400/25 whitespace-nowrap"
+            className="flex items-center gap-1 px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-lg bg-[#2b1a10] hover:bg-[#3d2517] text-amber-200 text-xs mland:text-[11px] font-medium border border-amber-400/25 whitespace-nowrap"
           >
             {dragMode === 'slide' ? (
               <>
@@ -1073,7 +1130,7 @@ export function Okey101Board({
                 setSelectedIds([]);
               }}
               title="Seçili taşları ıstakada ters veya düz çevir"
-              className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#3a2417] hover:bg-[#4e311f] text-amber-100 text-xs font-medium border border-amber-300/25 whitespace-nowrap"
+              className="flex items-center gap-1 px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-lg bg-[#3a2417] hover:bg-[#4e311f] text-amber-100 text-xs mland:text-[11px] font-medium border border-amber-300/25 whitespace-nowrap"
             >
               <FlipHorizontal2 className="w-3.5 h-3.5" />
               {activeSelected.every((id) => Boolean(currentFlipped[id]))
@@ -1086,7 +1143,7 @@ export function Okey101Board({
             <button
               type="button"
               onClick={addSelectedToStage}
-              className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-semibold whitespace-nowrap"
+              className="flex items-center gap-1 px-3 py-1.5 mland:px-2.5 mland:py-1 rounded-lg bg-emerald-700 hover:bg-emerald-600 text-white text-xs mland:text-[11px] font-semibold whitespace-nowrap"
             >
               <Plus className="w-3.5 h-3.5" />
               Gruba Ekle ({selectedMeldEval.valid ? `${selectedMeldEval.points}p` : 'Çift'})
@@ -1097,7 +1154,7 @@ export function Okey101Board({
             <button
               type="button"
               onClick={handleOpenMelds}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#180f0a] text-xs font-bold whitespace-nowrap"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 mland:px-2.5 mland:py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#180f0a] text-xs mland:text-[11px] font-bold whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5" />
               {alreadyOpened
@@ -1110,7 +1167,7 @@ export function Okey101Board({
             <button
               type="button"
               onClick={handleOpenPairs}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#180f0a] text-xs font-bold whitespace-nowrap"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 mland:px-2.5 mland:py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#180f0a] text-xs mland:text-[11px] font-bold whitespace-nowrap"
             >
               <Sparkles className="w-3.5 h-3.5" />
               Çift Aç ({activeStaged.length}/{requiredPairs})
@@ -1119,10 +1176,10 @@ export function Okey101Board({
         </div>
 
         {/* Live selection hint & Discard button */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 mland:gap-1.5 shrink-0">
           {selectedTiles.length > 0 && (
             <span
-              className={`text-xs font-mono-num ${
+              className={`text-xs mland:text-[11px] font-mono-num whitespace-nowrap ${
                 selectedTiles.length >= 2 && !areSelectedAdjacent
                   ? 'text-amber-300'
                   : selectedMeldEval.valid || selectedIsPair
@@ -1139,29 +1196,45 @@ export function Okey101Board({
                 : `${selectedTiles.length} taş seçili`}
             </span>
           )}
+          {mustOpenOrReturnSide && (
+            <button
+              type="button"
+              onClick={() => handleReturnSideTile(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 mland:px-2.5 mland:py-1 rounded-lg bg-amber-600/90 hover:bg-amber-500 text-[#180f0a] text-xs mland:text-[11px] font-bold transition-colors whitespace-nowrap shrink-0"
+              title="El açamıyorsan yandan aldığın taşı geri bırakıp ortadan taş çek"
+            >
+              <Undo2 className="w-3.5 h-3.5" />
+              Yandakini Bırak &amp; Ortadan Çek
+            </button>
+          )}
           <button
             type="button"
             onClick={handleDiscard}
-            disabled={!isMyTurn || state.phase !== 'action' || activeSelected.length !== 1}
-            className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-              isMyTurn && state.phase === 'action' && activeSelected.length === 1
+            disabled={!canDiscardNow}
+            title={
+              mustOpenOrReturnSide
+                ? 'Yandan taş aldığın için önce el açmalısın veya taşı geri bırakıp ortadan çekmelisin'
+                : 'Seçili taşı sağa at'
+            }
+            className={`flex items-center gap-1.5 px-4 py-2 mland:px-3 mland:py-1 rounded-lg text-xs mland:text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              canDiscardNow
                 ? 'bg-red-700 hover:bg-red-600 text-white'
                 : 'bg-[#311f15] text-amber-200/35 cursor-not-allowed'
             }`}
           >
             <Send className="w-3.5 h-3.5" />
-            Taş At
+            {mustOpenOrReturnSide ? 'Önce El Aç' : 'Taş At'}
           </button>
         </div>
       </div>
 
       {/* Interactive 2-Row × 14-Slot Wooden Istaka (Cue Rack) */}
-      <div className="rounded-xl bg-gradient-to-b from-[#774a28] via-[#5e371c] to-[#462713] border-2 border-[#946039] p-2 sm:p-2.5 shadow-2xl select-none">
-        <div className="flex flex-col gap-1.5">
+      <div className="rounded-xl bg-gradient-to-b from-[#774a28] via-[#5e371c] to-[#462713] border-2 border-[#946039] p-2 sm:p-2.5 mland:p-1 shadow-2xl select-none">
+        <div className="flex flex-col gap-1.5 mland:gap-1">
           {Array.from({ length: ISTAKA_ROWS }).map((_, rowIdx) => (
             <div
               key={rowIdx}
-              className="grid grid-cols-14 gap-1 sm:gap-1.5 px-1 py-1 rounded-lg bg-[#3b2010]/70 border-b-2 border-[#2a1509] shadow-inner"
+              className="grid grid-cols-14 gap-1 sm:gap-1.5 mland:gap-1 px-1 py-1 mland:py-0.5 rounded-lg bg-[#3b2010]/70 border-b-2 border-[#2a1509] shadow-inner"
             >
               {Array.from({ length: ISTAKA_COLS }).map((__, colIdx) => {
                 const slotIdx = rowIdx * ISTAKA_COLS + colIdx;
@@ -1178,7 +1251,7 @@ export function Okey101Board({
                     key={slotIdx}
                     data-istaka-slot={slotIdx}
                     onClick={() => !tile && handleEmptySlotClick(slotIdx)}
-                    className={`relative h-12 sm:h-14 rounded-md flex items-center justify-center transition-colors ${
+                    className={`relative h-12 sm:h-14 mland:h-9 rounded-md flex items-center justify-center transition-colors ${
                       isDropTarget
                         ? 'bg-amber-300/25 ring-2 ring-amber-300'
                         : !tile
@@ -1212,6 +1285,7 @@ export function Okey101Board({
                           selected={activeSelected.includes(tile.id)}
                           staged={stagedIdSet.has(tile.id)}
                           flipped={Boolean(currentFlipped[tile.id])}
+                          fromSide={state.turnSideTileId === tile.id}
                           rack
                         />
                       </div>
@@ -1222,14 +1296,14 @@ export function Okey101Board({
             </div>
           ))}
         </div>
-        <div className="mt-1.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[10px] text-amber-100/55 px-1">
-          <span>Taşları yan yana dizip seç · Sağ tık veya &quot;Ters Çevir&quot; ile taşı çevir</span>
+        <div className="mt-1.5 mland:mt-0.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-[10px] mland:text-[9px] text-amber-100/55 px-1">
+          <span className="mland:hidden">Taşları yan yana dizip seç · Sağ tık veya &quot;Ters Çevir&quot; ile taşı çevir</span>
           {rackArrangedSummary.groupCount > 0 ? (
             <span className="font-mono-num font-semibold text-amber-200/90">
               Istakada dizili: {rackArrangedSummary.totalPoints} puan ({rackArrangedSummary.groupCount} per)
             </span>
           ) : (
-            <span>Seçmek için taşa dokun</span>
+            <span className="mland:hidden">Seçmek için taşa dokun</span>
           )}
         </div>
       </div>

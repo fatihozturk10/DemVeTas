@@ -50,7 +50,7 @@ function DieFace({ value, spent }: { value: number; spent: boolean }) {
   const pips = DIE_PIPS[value] ?? [];
   return (
     <div
-      className={`w-10 h-10 rounded-lg border transition-all duration-150 ${
+      className={`w-10 h-10 mland:w-8 mland:h-8 rounded-lg border transition-all duration-150 ${
         spent
           ? 'bg-[#d9c8ae]/35 border-amber-100/15 opacity-45 scale-90'
           : 'bg-[#fbf4e7] border-[#b79468] shadow-md'
@@ -253,9 +253,9 @@ export function TavlaBoard({
   const p1Name = practiceMode ? 'Koyu (Pratik)' : seatNames[1] ?? 'Koyu';
 
   return (
-    <div className="flex flex-col items-center justify-center gap-3 w-full h-full max-w-4xl mx-auto px-2 py-1">
-      {/* Top Status & Players Row */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#21140d]/95 border border-amber-200/12 text-xs sm:text-sm">
+    <div className="flex flex-col mland:flex-row items-center mland:items-stretch justify-center gap-3 mland:gap-2 w-full h-full max-w-4xl mland:max-w-full mx-auto px-2 py-1 mland:px-0 mland:py-0">
+      {/* Top Status & Players Row (portrait & desktop) */}
+      <div className="w-full mland:hidden flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#21140d]/95 border border-amber-200/12 text-xs sm:text-sm">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
             <span className="w-3.5 h-3.5 rounded-full bg-[#f5e7d0] border border-amber-900" />
@@ -282,9 +282,9 @@ export function TavlaBoard({
         </div>
       </div>
 
-      {/* Main Wooden Tavla Board */}
-      <div className="w-full flex items-stretch gap-2">
-        <div className="flex-1 aspect-[16/10] max-h-[58vh] min-h-[270px] p-2.5 rounded-xl bg-[#432615] border-2 border-[#83532f] shadow-2xl flex">
+      {/* Main Wooden Tavla Board + Bear-Off Tray */}
+      <div className="w-full mland:flex-1 mland:min-w-0 mland:h-full flex items-stretch gap-2 mland:gap-1.5">
+        <div className="flex-1 aspect-[16/10] max-h-[58vh] min-h-[270px] mland:aspect-auto mland:max-h-none mland:min-h-0 mland:h-full p-2.5 mland:p-1.5 rounded-xl bg-[#432615] border-2 border-[#83532f] shadow-2xl flex">
           {/* Left Half */}
           <div className="flex-1 h-full flex flex-col bg-[#e6d1ab] rounded-l-md overflow-hidden border border-[#3a2011]">
             <div className="flex flex-1 min-h-0">{topLeft.map((i) => renderPoint(i, true))}</div>
@@ -293,12 +293,12 @@ export function TavlaBoard({
           </div>
 
           {/* Center Bar (Kırık Pullar) */}
-          <div className="w-10 sm:w-12 bg-[#371e10] border-x border-[#6a3f22] flex flex-col items-center justify-center gap-3 py-2">
+          <div className="w-10 sm:w-12 mland:w-8 bg-[#371e10] border-x border-[#6a3f22] flex flex-col items-center justify-center gap-3 mland:gap-1.5 py-2">
             {/* Dark (Seat 1) Bar Checkers */}
             <div className="flex flex-col items-center gap-1">
               {state.bar[1] > 0 && (
                 <div
-                  className={`w-7 h-7 rounded-full bg-[#1b120d] border-2 border-amber-300/70 text-amber-100 text-xs font-mono-num font-bold flex items-center justify-center ${
+                  className={`w-7 h-7 mland:w-6 mland:h-6 rounded-full bg-[#1b120d] border-2 border-amber-300/70 text-amber-100 text-xs mland:text-[10px] font-mono-num font-bold flex items-center justify-center ${
                     effectiveSelectedFrom === -1 && state.turn === 1 ? 'ring-2 ring-amber-400' : ''
                   }`}
                 >
@@ -311,7 +311,7 @@ export function TavlaBoard({
             <div className="flex flex-col items-center gap-1">
               {state.bar[0] > 0 && (
                 <div
-                  className={`w-7 h-7 rounded-full bg-[#faf1e1] border-2 border-amber-800 text-[#1f130c] text-xs font-mono-num font-bold flex items-center justify-center ${
+                  className={`w-7 h-7 mland:w-6 mland:h-6 rounded-full bg-[#faf1e1] border-2 border-amber-800 text-[#1f130c] text-xs mland:text-[10px] font-mono-num font-bold flex items-center justify-center ${
                     effectiveSelectedFrom === -1 && state.turn === 0 ? 'ring-2 ring-amber-400' : ''
                   }`}
                 >
@@ -334,48 +334,75 @@ export function TavlaBoard({
           type="button"
           onClick={handleBearOffClick}
           disabled={!canBearOffNow}
-          className={`w-14 sm:w-16 rounded-xl border-2 flex flex-col items-center justify-between py-3 px-1 transition-all ${
+          className={`w-14 sm:w-16 mland:w-11 rounded-xl border-2 flex flex-col items-center justify-between py-3 mland:py-2 px-1 transition-all shrink-0 ${
             canBearOffNow
               ? 'bg-emerald-900/70 border-emerald-400 cursor-pointer hover:bg-emerald-800/80'
               : 'bg-[#2a180e] border-[#6b4225] cursor-default'
           }`}
         >
           <div className="text-center">
-            <div className="text-[10px] text-amber-200/60">Koyu</div>
-            <div className="text-sm font-mono-num font-bold text-[#f5ece1]">
+            <div className="text-[10px] mland:text-[9px] text-amber-200/60">Koyu</div>
+            <div className="text-sm mland:text-xs font-mono-num font-bold text-[#f5ece1]">
               {state.borneOff[1]}
             </div>
           </div>
-          <div className="text-[10px] font-semibold text-center text-amber-300 leading-tight">
-            {canBearOffNow ? 'PUL TOPLA' : 'TOPLAMA'}
+          <div className="text-[10px] mland:text-[9px] font-semibold text-center text-amber-300 leading-tight">
+            {canBearOffNow ? 'TOPLA' : 'PUL'}
           </div>
           <div className="text-center">
-            <div className="text-[10px] text-amber-200/60">Beyaz</div>
-            <div className="text-sm font-mono-num font-bold text-[#f5ece1]">
+            <div className="text-[10px] mland:text-[9px] text-amber-200/60">Beyaz</div>
+            <div className="text-sm mland:text-xs font-mono-num font-bold text-[#f5ece1]">
               {state.borneOff[0]}
             </div>
           </div>
         </button>
       </div>
 
-      {/* Bottom Dice & Action Bar */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-xl bg-[#21140d]/95 border border-amber-200/12">
-        <div className="flex items-center gap-2">
+      {/* Bottom Dice & Action Bar (transforms into Right Cockpit Panel in mobile landscape!) */}
+      <div className="w-full mland:w-[162px] mland:shrink-0 mland:h-full flex flex-wrap mland:flex-col mland:flex-nowrap items-center mland:items-stretch justify-between gap-3 mland:gap-2 px-4 py-2.5 mland:p-2.5 rounded-xl bg-[#21140d]/95 border border-amber-200/12">
+        {/* Compact Players + Notice inside right cockpit in mobile landscape */}
+        <div className="hidden mland:flex flex-col gap-1.5 border-b border-amber-200/10 pb-2 text-[11px]">
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#f5e7d0] border border-amber-900 shrink-0" />
+              <span className={`truncate font-semibold ${state.turn === 0 ? 'text-amber-300' : 'text-[#e9dbc8]'}`}>
+                {p0Name}
+              </span>
+            </div>
+            <span className="font-mono-num text-amber-200/65 shrink-0">{state.borneOff[0]}/15</span>
+          </div>
+          <div className="flex items-center justify-between gap-1">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span className="w-2.5 h-2.5 rounded-full bg-[#241812] border border-amber-300/50 shrink-0" />
+              <span className={`truncate font-semibold ${state.turn === 1 ? 'text-amber-300' : 'text-[#e9dbc8]'}`}>
+                {p1Name}
+              </span>
+            </div>
+            <span className="font-mono-num text-amber-200/65 shrink-0">{state.borneOff[1]}/15</span>
+          </div>
+          <div className="text-[10px] text-amber-100/80 leading-snug pt-0.5">
+            {state.notice}
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center mland:justify-center gap-2 mland:gap-1.5">
           {displayDice.length > 0 ? (
             displayDice.map((d, i) => <DieFace key={i} value={d.val} spent={d.spent} />)
           ) : (
-            <span className="text-xs text-amber-200/55">Zar atılmayı bekliyor</span>
+            <span className="text-xs mland:text-[11px] mland:text-center text-amber-200/55">
+              Zar bekleniyor
+            </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 mland:w-full">
           {state.phase === 'finished' ? (
             <button
               type="button"
               onClick={onRematch}
-              className="flex items-center gap-2 px-5 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-semibold text-sm transition-colors whitespace-nowrap"
+              className="mland:w-full flex items-center justify-center gap-2 px-5 py-2.5 mland:px-2.5 mland:py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-semibold text-sm mland:text-xs transition-colors whitespace-nowrap"
             >
-              <RotateCcw className="w-4 h-4" />
+              <RotateCcw className="w-4 h-4 mland:w-3.5 mland:h-3.5" />
               Yeni El Başlat
             </button>
           ) : state.phase === 'roll' ? (
@@ -383,14 +410,14 @@ export function TavlaBoard({
               type="button"
               onClick={handleRoll}
               disabled={!isMyTurn}
-              className={`flex items-center gap-2 px-5 py-2.5 rounded-lg font-semibold text-sm transition-colors whitespace-nowrap ${
+              className={`mland:w-full flex items-center justify-center gap-2 px-5 py-2.5 mland:px-2.5 mland:py-2.5 rounded-lg font-semibold text-sm mland:text-xs transition-colors whitespace-nowrap ${
                 isMyTurn
                   ? 'bg-amber-600 hover:bg-amber-500 text-[#180f0a]'
                   : 'bg-[#362216] text-amber-200/40 cursor-not-allowed'
               }`}
             >
-              <Dices className="w-4 h-4" />
-              {isMyTurn ? 'Zar At' : 'Rakip Zar Atıyor...'}
+              <Dices className="w-4 h-4 mland:w-3.5 mland:h-3.5" />
+              {isMyTurn ? 'Zar At' : 'Rakip Zar Atıyor'}
             </button>
           ) : (
             <button
@@ -401,7 +428,7 @@ export function TavlaBoard({
                 onAction({ kind: 'undo' });
               }}
               disabled={!isMyTurn}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
+              className={`mland:w-full flex items-center justify-center gap-1.5 px-4 py-2 mland:px-2.5 mland:py-2 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap ${
                 isMyTurn
                   ? 'bg-[#342014] hover:bg-[#472c1c] text-amber-100 border-amber-200/15'
                   : 'bg-[#26170f] text-amber-200/35 border-amber-200/5 cursor-not-allowed'

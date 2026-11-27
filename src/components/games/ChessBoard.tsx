@@ -107,11 +107,11 @@ export function ChessBoard({
   const bottomSeatColor = flipped ? 'b' : 'w';
 
   return (
-    <div className="flex flex-col lg:flex-row items-center lg:items-stretch justify-center gap-4 w-full h-full max-w-5xl mx-auto px-2 py-1">
+    <div className="flex flex-col lg:flex-row mland:flex-row items-center lg:items-stretch mland:items-center justify-center gap-4 mland:gap-3 w-full h-full max-w-5xl mx-auto px-2 py-1 mland:px-1 mland:py-0">
       {/* Main Board Column */}
-      <div className="flex flex-col items-center justify-center gap-2 w-full max-w-[min(86vw,500px)]">
-        {/* Top Player Strip */}
-        <div className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#241710]/90 border border-amber-200/10 text-sm">
+      <div className="flex flex-col items-center justify-center gap-2 mland:gap-0 w-full max-w-[min(86vw,500px)] mland:w-auto mland:max-w-none mland:h-full mland:shrink-0">
+        {/* Top Player Strip (hidden in mland; shown inside right panel) */}
+        <div className="w-full mland:hidden flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#241710]/90 border border-amber-200/10 text-sm">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`w-3.5 h-3.5 rounded-sm shrink-0 border ${
@@ -135,7 +135,7 @@ export function ChessBoard({
         </div>
 
         {/* 8x8 Walnut & Maple Board */}
-        <div className="relative w-full aspect-square p-2 rounded-xl bg-[#3d2314] border-2 border-[#7c4d2b] shadow-2xl">
+        <div className="relative w-full mland:w-[min(calc(100dvh-54px),54vw)] aspect-square p-2 mland:p-1.5 rounded-xl bg-[#3d2314] border-2 border-[#7c4d2b] shadow-2xl">
           <div className="grid grid-cols-8 grid-rows-8 w-full h-full rounded-md overflow-hidden border border-[#241309]">
             {rows.map((r) =>
               cols.map((c) => {
@@ -165,7 +165,7 @@ export function ChessBoard({
                     {/* Coordinate annotations on left/bottom edges */}
                     {c === cols[0] && (
                       <span
-                        className={`absolute top-0.5 left-1 text-[9px] font-mono-num font-bold pointer-events-none ${
+                        className={`absolute top-0.5 left-1 text-[9px] mland:text-[8px] font-mono-num font-bold pointer-events-none ${
                           isLight ? 'text-[#7c4d2b]' : 'text-[#ecd9b8]/85'
                         }`}
                       >
@@ -174,7 +174,7 @@ export function ChessBoard({
                     )}
                     {r === rows[7] && (
                       <span
-                        className={`absolute bottom-0.5 right-1 text-[9px] font-mono-num font-bold pointer-events-none ${
+                        className={`absolute bottom-0.5 right-1 text-[9px] mland:text-[8px] font-mono-num font-bold pointer-events-none ${
                           isLight ? 'text-[#7c4d2b]' : 'text-[#ecd9b8]/85'
                         }`}
                       >
@@ -184,7 +184,7 @@ export function ChessBoard({
 
                     {/* Valid move dot / capture ring */}
                     {isLegal && !piece && (
-                      <span className="w-3 h-3 rounded-full bg-[#1a100a]/35 pointer-events-none" />
+                      <span className="w-3 h-3 mland:w-2.5 mland:h-2.5 rounded-full bg-[#1a100a]/35 pointer-events-none" />
                     )}
                     {isLegal && piece && (
                       <span className="absolute inset-1 rounded-full border-[3px] border-[#1a100a]/45 pointer-events-none" />
@@ -193,7 +193,7 @@ export function ChessBoard({
                     {/* Piece Glyph */}
                     {piece && (
                       <span
-                        className={`text-[clamp(1.6rem,5.5vw,2.75rem)] leading-none pointer-events-none transition-transform duration-150 ${
+                        className={`text-[clamp(1.6rem,5.5vw,2.75rem)] mland:text-[clamp(1.25rem,6.2dvh,2.2rem)] leading-none pointer-events-none transition-transform duration-150 ${
                           isSel ? 'scale-110' : ''
                         } ${
                           piece.color === 'w'
@@ -234,8 +234,8 @@ export function ChessBoard({
           )}
         </div>
 
-        {/* Bottom Player Strip */}
-        <div className="w-full flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#241710]/90 border border-amber-200/10 text-sm">
+        {/* Bottom Player Strip (hidden in mland; shown inside right panel) */}
+        <div className="w-full mland:hidden flex items-center justify-between px-3 py-1.5 rounded-lg bg-[#241710]/90 border border-amber-200/10 text-sm">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`w-3.5 h-3.5 rounded-sm shrink-0 border ${
@@ -261,17 +261,50 @@ export function ChessBoard({
         </div>
       </div>
 
-      {/* Side Panel: Status, Move History, Actions */}
-      <div className="w-full lg:w-64 flex flex-col justify-between gap-3 bg-[#1d120c]/90 border border-amber-200/10 rounded-xl p-3.5 max-h-[200px] lg:max-h-[540px]">
-        <div className="space-y-1.5">
-          <div className="text-xs text-amber-200/60">
+      {/* Side Panel: Players (in mland), Status, Move History, Actions */}
+      <div className="w-full lg:w-64 mland:flex-1 mland:max-w-[290px] mland:h-full mland:max-h-[calc(100dvh-54px)] flex flex-col justify-between gap-3 mland:gap-2 bg-[#1d120c]/90 border border-amber-200/10 rounded-xl p-3.5 mland:p-2.5 max-h-[200px] lg:max-h-[540px]">
+        {/* Compact Players Summary shown in Mobile Landscape */}
+        <div className="hidden mland:flex flex-col gap-1.5 pb-1.5 border-b border-amber-200/10 text-xs">
+          {[topSeatColor, bottomSeatColor].map((col) => {
+            const isW = col === 'w';
+            const captured = isW ? state.capturedByWhite : state.capturedByBlack;
+            return (
+              <div key={col} className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span
+                    className={`w-3 h-3 rounded-sm shrink-0 border ${
+                      isW
+                        ? 'bg-[#f6ead4] border-amber-900/40'
+                        : 'bg-[#1f1612] border-amber-200/40'
+                    }`}
+                  />
+                  <span
+                    className={`font-semibold truncate ${
+                      state.turn === col && !state.winner ? 'text-amber-300' : 'text-[#f5ece1]'
+                    }`}
+                  >
+                    {isW ? whiteName : blackName}
+                  </span>
+                </div>
+                <div className="flex items-center gap-0.5 text-xs leading-none text-amber-100/75 truncate">
+                  {captured.slice(0, 8).map((pt, i) => (
+                    <span key={i}>{PIECE_UNICODE[(isW ? 'b' : 'w') + pt]}</span>
+                  ))}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="space-y-1 mland:space-y-0.5">
+          <div className="text-xs mland:text-[11px] text-amber-200/60">
             {state.winner
               ? 'Oyun Sonucu'
               : state.inCheck
               ? 'Dikkat · Şah Çekildi'
               : 'Durum'}
           </div>
-          <div className="text-sm font-semibold text-[#f7ebd9]">
+          <div className="text-sm mland:text-xs font-semibold text-[#f7ebd9]">
             {state.winner
               ? state.winner === 'draw'
                 ? state.endReason ?? 'Berabere'
@@ -281,7 +314,7 @@ export function ChessBoard({
         </div>
 
         {/* Algebraic Move List */}
-        <div className="flex-1 overflow-y-auto cafe-scroll border-y border-amber-200/10 py-2">
+        <div className="flex-1 min-h-0 overflow-y-auto cafe-scroll border-y border-amber-200/10 py-2 mland:py-1.5">
           {state.history.length === 0 ? (
             <p className="text-xs text-amber-100/45">Henüz hamle yapılmadı.</p>
           ) : (
@@ -307,7 +340,7 @@ export function ChessBoard({
             <button
               type="button"
               onClick={onRematch}
-              className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-semibold text-xs transition-colors whitespace-nowrap"
+              className="flex-1 flex items-center justify-center gap-2 px-3 py-2.5 mland:py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-semibold text-xs transition-colors whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
               Tekrar Oyna
@@ -316,7 +349,7 @@ export function ChessBoard({
             <button
               type="button"
               onClick={() => onAction({ kind: 'resign' })}
-              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#2e1c13] hover:bg-red-900/50 text-amber-100/80 hover:text-red-200 border border-amber-200/10 font-medium text-xs transition-colors whitespace-nowrap"
+              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 mland:py-1.5 rounded-lg bg-[#2e1c13] hover:bg-red-900/50 text-amber-100/80 hover:text-red-200 border border-amber-200/10 font-medium text-xs transition-colors whitespace-nowrap"
             >
               <Flag className="w-3.5 h-3.5" />
               Terk Et

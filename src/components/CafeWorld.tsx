@@ -565,11 +565,11 @@ export function CafeWorld({
       />
 
       {/* World-Matched Low-Occlusion HUD Overlay (no backdrop-filter over canvas!) */}
-      <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-4">
+      <div className="pointer-events-none fixed inset-0 z-20 flex flex-col justify-between p-3 sm:p-4 mland:p-2 pl-[max(0.75rem,env(safe-area-inset-left))] pr-[max(0.75rem,env(safe-area-inset-right))]">
         {/* Top Row: Room Code + Sound/Exit */}
         <div className="flex items-start justify-between gap-2">
           {/* Room Code & Presence Cluster */}
-          <div className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-[#1d120c]/95 border border-amber-300/20 shadow-lg">
+          <div className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2 mland:px-2.5 mland:py-1.5 rounded-xl bg-[#1d120c]/95 border border-amber-300/20 shadow-lg">
             <div className="flex flex-col">
               <span className="text-[10px] text-amber-200/60 leading-none">Özel Oda Kodu</span>
               <span className="font-mono-num text-sm sm:text-base font-bold tracking-[0.16em] text-amber-300 mt-0.5">
@@ -626,15 +626,15 @@ export function CafeWorld({
               onPointerMove={handleJoyMove}
               onPointerUp={handleJoyUp}
               onPointerCancel={handleJoyUp}
-              className="pointer-events-auto relative w-28 h-28 rounded-full bg-[#1b110b]/75 border-2 border-amber-300/25 flex items-center justify-center touch-none select-none shadow-xl"
+              className="pointer-events-auto relative w-28 h-28 mland:w-22 mland:h-22 rounded-full bg-[#1b110b]/75 border-2 border-amber-300/25 flex items-center justify-center touch-none select-none shadow-xl"
               aria-label="Yürüme kontrolü"
             >
-              <div className="w-12 h-12 rounded-full border border-amber-200/15 pointer-events-none" />
+              <div className="w-12 h-12 mland:w-10 mland:h-10 rounded-full border border-amber-200/15 pointer-events-none" />
               <div
                 style={{
                   transform: `translate(${joyKnob.x}px, ${joyKnob.y}px)`,
                 }}
-                className={`absolute w-11 h-11 rounded-full border-2 shadow-md transition-colors pointer-events-none ${
+                className={`absolute w-11 h-11 mland:w-9 mland:h-9 rounded-full border-2 shadow-md transition-colors pointer-events-none ${
                   joyKnob.active
                     ? 'bg-amber-500 border-amber-200'
                     : 'bg-[#3d2517] border-amber-300/45'

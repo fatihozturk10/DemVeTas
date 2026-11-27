@@ -2,7 +2,7 @@ import {
   DEFAULT_PICTIONARY_OPTIONS,
   type PictionaryCategory,
   type PictionaryOptions,
-} from './types';
+} from './types.ts';
 
 export interface DrawStroke {
   id: string;
@@ -64,7 +64,7 @@ export interface PictionaryClientState {
   winnerSeats: number[];
 }
 
-const WORD_BANK: Record<Exclude<PictionaryCategory, 'all'>, string[]> = {
+export const WORD_BANK: Record<Exclude<PictionaryCategory, 'all'>, string[]> = {
   daily: [
     'Çay Bardağı',
     'Bisiklet',
@@ -328,6 +328,10 @@ export function createInitialPictionaryState(
       rawOptions?.category === 'places'
         ? rawOptions.category
         : DEFAULT_PICTIONARY_OPTIONS.category,
+    invisibleInk:
+      typeof rawOptions?.invisibleInk === 'boolean'
+        ? rawOptions.invisibleInk
+        : DEFAULT_PICTIONARY_OPTIONS.invisibleInk,
   };
 
   const scores: Record<number, number> = {};

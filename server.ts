@@ -1,28 +1,43 @@
 import express from 'express';
+import fs from 'fs';
 import http from 'http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   CAFE_TABLES,
+  DEFAULT_ART_AUCTION_OPTIONS,
   DEFAULT_DOST_KAZIGI_OPTIONS,
+  DEFAULT_EXQUISITE_CORPSE_OPTIONS,
+  DEFAULT_FAKE_ARTIST_OPTIONS,
+  DEFAULT_FARKLE_OPTIONS,
   DEFAULT_OKEY101_OPTIONS,
   DEFAULT_PICTIONARY_OPTIONS,
   DEFAULT_PISTI_OPTIONS,
+  DEFAULT_SCRIBBLE_ART_OPTIONS,
+  DEFAULT_TELEPHONE_OPTIONS,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  type ArtAuctionOptions,
   type AvatarConfig,
   type CafePlayer,
   type CardGameType,
   type ClientMessage,
+  type DiceGameType,
   type DostKazigiOptions,
+  type DrawingGameType,
   type DrinkType,
+  type ExquisiteCorpseOptions,
+  type FakeArtistOptions,
+  type FarkleOptions,
   type Okey101Options,
   type PictionaryOptions,
   type PistiOptions,
   type RoomSnapshot,
+  type ScribbleArtOptions,
   type ServerMessage,
   type TableSession,
+  type TelephoneOptions,
 } from './src/shared/types.ts';
 import {
   applyChessMove,
@@ -73,6 +88,46 @@ import {
   tickPictionaryState,
   type PictionaryFullState,
 } from './src/shared/pictionary.ts';
+import {
+  applyFakeArtistAction,
+  createInitialFakeArtistState,
+  projectFakeArtistState,
+  tickFakeArtistState,
+  type FakeArtistFullState,
+} from './src/shared/fakeArtist.ts';
+import {
+  applyTelephoneAction,
+  createInitialTelephoneState,
+  projectTelephoneState,
+  tickTelephoneState,
+  type TelephoneFullState,
+} from './src/shared/telephone.ts';
+import {
+  applyCorpseAction,
+  createInitialCorpseState,
+  projectCorpseState,
+  tickCorpseState,
+  type ExquisiteCorpseFullState,
+} from './src/shared/exquisiteCorpse.ts';
+import {
+  applyArtAuctionAction,
+  createInitialArtAuctionState,
+  projectArtAuctionState,
+  tickArtAuctionState,
+  type ArtAuctionFullState,
+} from './src/shared/artAuction.ts';
+import {
+  applyScribbleArtAction,
+  createInitialScribbleArtState,
+  projectScribbleArtState,
+  tickScribbleArtState,
+  type ScribbleArtFullState,
+} from './src/shared/scribbleArt.ts';
+import {
+  applyFarkleAction,
+  createInitialFarkleState,
+  type FarkleState,
+} from './src/shared/farkle.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -114,8 +169,21 @@ function createInitialTables(): Record<string, TableSession> {
       pistiOptions: def.gameType === 'cards' ? { ...DEFAULT_PISTI_OPTIONS } : undefined,
       dostKazigiOptions:
         def.gameType === 'cards' ? { ...DEFAULT_DOST_KAZIGI_OPTIONS } : undefined,
+      drawingGame: def.gameType === 'pictionary' ? 'pictionary' : undefined,
       pictionaryOptions:
         def.gameType === 'pictionary' ? { ...DEFAULT_PICTIONARY_OPTIONS } : undefined,
+      fakeArtistOptions:
+        def.gameType === 'pictionary' ? { ...DEFAULT_FAKE_ARTIST_OPTIONS } : undefined,
+      telephoneOptions:
+        def.gameType === 'pictionary' ? { ...DEFAULT_TELEPHONE_OPTIONS } : undefined,
+      exquisiteCorpseOptions:
+        def.gameType === 'pictionary' ? { ...DEFAULT_EXQUISITE_CORPSE_OPTIONS } : undefined,
+      artAuctionOptions:
+        def.gameType === 'pictionary' ? { ...DEFAULT_ART_AUCTION_OPTIONS } : undefined,
+      scribbleArtOptions:
+        def.gameType === 'pictionary' ? { ...DEFAULT_SCRIBBLE_ART_OPTIONS } : undefined,
+      diceGame: def.gameType === 'dice' ? 'farkle' : undefined,
+      farkleOptions: def.gameType === 'dice' ? { ...DEFAULT_FARKLE_OPTIONS } : undefined,
       state: null,
     };
   }
@@ -205,6 +273,56 @@ function projectTableForPlayer(table: TableSession, playerId: string): TableSess
   }
   if (table.gameType === 'pictionary' && table.state) {
     const seatIdx = table.seats.indexOf(playerId);
+    if (table.drawingGame === 'fake_artist') {
+      return {
+        ...table,
+        state: projectFakeArtistState(
+          table.state as FakeArtistFullState,
+          seatIdx >= 0 ? seatIdx : null,
+          table.practiceMode
+        ),
+      };
+    }
+    if (table.drawingGame === 'telephone') {
+      return {
+        ...table,
+        state: projectTelephoneState(
+          table.state as TelephoneFullState,
+          seatIdx >= 0 ? seatIdx : null,
+          table.practiceMode
+        ),
+      };
+    }
+    if (table.drawingGame === 'exquisite_corpse') {
+      return {
+        ...table,
+        state: projectCorpseState(
+          table.state as ExquisiteCorpseFullState,
+          seatIdx >= 0 ? seatIdx : null,
+          table.practiceMode
+        ),
+      };
+    }
+    if (table.drawingGame === 'art_auction') {
+      return {
+        ...table,
+        state: projectArtAuctionState(
+          table.state as ArtAuctionFullState,
+          seatIdx >= 0 ? seatIdx : null,
+          table.practiceMode
+        ),
+      };
+    }
+    if (table.drawingGame === 'scribble_art') {
+      return {
+        ...table,
+        state: projectScribbleArtState(
+          table.state as ScribbleArtFullState,
+          seatIdx >= 0 ? seatIdx : null,
+          table.practiceMode
+        ),
+      };
+    }
     return {
       ...table,
       state: projectPictionaryState(
@@ -286,8 +404,31 @@ function startTableGame(table: TableSession) {
     const occupiedSeats = table.seats
       .map((pid, idx) => (pid ? idx : -1))
       .filter((idx) => idx >= 0);
+    if (table.drawingGame === 'fake_artist') {
+      const activeSeats = table.practiceMode ? [0, 1, 2] : occupiedSeats;
+      table.state = createInitialFakeArtistState(activeSeats, table.fakeArtistOptions);
+    } else if (table.drawingGame === 'telephone') {
+      const activeSeats = table.practiceMode ? [0, 1, 2] : occupiedSeats;
+      table.state = createInitialTelephoneState(activeSeats, table.telephoneOptions);
+    } else if (table.drawingGame === 'exquisite_corpse') {
+      const activeSeats = table.practiceMode ? [0, 1, 2] : occupiedSeats;
+      table.state = createInitialCorpseState(activeSeats, table.exquisiteCorpseOptions);
+    } else if (table.drawingGame === 'art_auction') {
+      const activeSeats = table.practiceMode ? [0, 1, 2] : occupiedSeats;
+      table.state = createInitialArtAuctionState(activeSeats, table.artAuctionOptions);
+    } else if (table.drawingGame === 'scribble_art') {
+      const activeSeats = table.practiceMode ? [0, 1, 2] : occupiedSeats;
+      table.state = createInitialScribbleArtState(activeSeats, table.scribbleArtOptions);
+    } else {
+      const activeSeats = table.practiceMode ? [0, 1] : occupiedSeats;
+      table.state = createInitialPictionaryState(activeSeats, table.pictionaryOptions);
+    }
+  } else if (table.gameType === 'dice') {
+    const occupiedSeats = table.seats
+      .map((pid, idx) => (pid ? idx : -1))
+      .filter((idx) => idx >= 0);
     const activeSeats = table.practiceMode ? [0, 1] : occupiedSeats;
-    table.state = createInitialPictionaryState(activeSeats, table.pictionaryOptions);
+    table.state = createInitialFarkleState(activeSeats, table.farkleOptions);
   }
   table.status = 'playing';
 }
@@ -349,12 +490,61 @@ setInterval(() => {
   }
 }, 30_000);
 
-// Tick timed Pictionary tables every second (word choice timeout, letter hints, draw timer)
+// Tick timed drawing tables every second (Pictionary & Sahte Ressam timers)
 setInterval(() => {
   const now = Date.now();
   for (const room of rooms.values()) {
     for (const table of Object.values(room.tables)) {
       if (table.gameType !== 'pictionary' || table.status !== 'playing' || !table.state) {
+        continue;
+      }
+      if (table.drawingGame === 'fake_artist') {
+        const res = tickFakeArtistState(table.state as FakeArtistFullState, now);
+        if (res.changed) {
+          table.state = res.state;
+          if (res.state.phase === 'match_finished') {
+            table.status = 'finished';
+          }
+          broadcastTable(room, table);
+        }
+        continue;
+      }
+      if (table.drawingGame === 'telephone') {
+        const res = tickTelephoneState(table.state as TelephoneFullState, now);
+        if (res.changed) {
+          table.state = res.state;
+          broadcastTable(room, table);
+        }
+        continue;
+      }
+      if (table.drawingGame === 'exquisite_corpse') {
+        const res = tickCorpseState(table.state as ExquisiteCorpseFullState, now);
+        if (res.changed) {
+          table.state = res.state;
+          broadcastTable(room, table);
+        }
+        continue;
+      }
+      if (table.drawingGame === 'art_auction') {
+        const res = tickArtAuctionState(table.state as ArtAuctionFullState, now);
+        if (res.changed) {
+          table.state = res.state;
+          if (res.state.phase === 'match_finished') {
+            table.status = 'finished';
+          }
+          broadcastTable(room, table);
+        }
+        continue;
+      }
+      if (table.drawingGame === 'scribble_art') {
+        const res = tickScribbleArtState(table.state as ScribbleArtFullState, now);
+        if (res.changed) {
+          table.state = res.state;
+          if (res.state.phase === 'match_finished') {
+            table.status = 'finished';
+          }
+          broadcastTable(room, table);
+        }
         continue;
       }
       const res = tickPictionaryState(table.state as PictionaryFullState, now);
@@ -673,31 +863,180 @@ async function startServer() {
           return;
         }
 
-        if (table.gameType === 'pictionary' && msg.pictionaryOptions) {
-          const prev: PictionaryOptions = table.pictionaryOptions ?? {
-            ...DEFAULT_PICTIONARY_OPTIONS,
-          };
-          const inc = msg.pictionaryOptions;
-          table.pictionaryOptions = {
-            roundsPerPlayer:
-              inc.roundsPerPlayer === 1 ||
-              inc.roundsPerPlayer === 2 ||
-              inc.roundsPerPlayer === 3
-                ? inc.roundsPerPlayer
-                : prev.roundsPerPlayer,
-            drawSeconds:
-              inc.drawSeconds === 60 || inc.drawSeconds === 75 || inc.drawSeconds === 90
-                ? inc.drawSeconds
-                : prev.drawSeconds,
-            category:
-              inc.category === 'all' ||
-              inc.category === 'daily' ||
-              inc.category === 'animals' ||
-              inc.category === 'food' ||
-              inc.category === 'places'
-                ? inc.category
-                : prev.category,
-          };
+        if (table.gameType === 'pictionary') {
+          if (
+            msg.drawingGame === 'pictionary' ||
+            msg.drawingGame === 'fake_artist' ||
+            msg.drawingGame === 'telephone' ||
+            msg.drawingGame === 'exquisite_corpse' ||
+            msg.drawingGame === 'art_auction' ||
+            msg.drawingGame === 'scribble_art'
+          ) {
+            table.drawingGame = msg.drawingGame as DrawingGameType;
+          }
+          if (msg.pictionaryOptions) {
+            const prev: PictionaryOptions = table.pictionaryOptions ?? {
+              ...DEFAULT_PICTIONARY_OPTIONS,
+            };
+            const inc = msg.pictionaryOptions;
+            table.pictionaryOptions = {
+              roundsPerPlayer:
+                inc.roundsPerPlayer === 1 ||
+                inc.roundsPerPlayer === 2 ||
+                inc.roundsPerPlayer === 3
+                  ? inc.roundsPerPlayer
+                  : prev.roundsPerPlayer,
+              drawSeconds:
+                inc.drawSeconds === 60 || inc.drawSeconds === 75 || inc.drawSeconds === 90
+                  ? inc.drawSeconds
+                  : prev.drawSeconds,
+              category:
+                inc.category === 'all' ||
+                inc.category === 'daily' ||
+                inc.category === 'animals' ||
+                inc.category === 'food' ||
+                inc.category === 'places'
+                  ? inc.category
+                  : prev.category,
+              invisibleInk:
+                typeof inc.invisibleInk === 'boolean' ? inc.invisibleInk : prev.invisibleInk,
+            };
+          }
+          if (msg.fakeArtistOptions) {
+            const prev: FakeArtistOptions = table.fakeArtistOptions ?? {
+              ...DEFAULT_FAKE_ARTIST_OPTIONS,
+            };
+            const inc = msg.fakeArtistOptions;
+            table.fakeArtistOptions = {
+              totalRounds:
+                inc.totalRounds === 1 || inc.totalRounds === 3 || inc.totalRounds === 5
+                  ? inc.totalRounds
+                  : prev.totalRounds,
+              strokesPerPlayer:
+                inc.strokesPerPlayer === 2 || inc.strokesPerPlayer === 3
+                  ? inc.strokesPerPlayer
+                  : prev.strokesPerPlayer,
+              strokeSeconds:
+                inc.strokeSeconds === 20 ||
+                inc.strokeSeconds === 30 ||
+                inc.strokeSeconds === 45
+                  ? inc.strokeSeconds
+                  : prev.strokeSeconds,
+              category:
+                inc.category === 'all' ||
+                inc.category === 'daily' ||
+                inc.category === 'animals' ||
+                inc.category === 'food' ||
+                inc.category === 'places'
+                  ? inc.category
+                  : prev.category,
+            };
+          }
+          if (msg.telephoneOptions) {
+            const prev: TelephoneOptions = table.telephoneOptions ?? {
+              ...DEFAULT_TELEPHONE_OPTIONS,
+            };
+            const inc = msg.telephoneOptions;
+            table.telephoneOptions = {
+              drawSeconds:
+                inc.drawSeconds === 45 || inc.drawSeconds === 60 || inc.drawSeconds === 90
+                  ? inc.drawSeconds
+                  : prev.drawSeconds,
+              writeSeconds:
+                inc.writeSeconds === 30 || inc.writeSeconds === 45
+                  ? inc.writeSeconds
+                  : prev.writeSeconds,
+              invisibleInk:
+                typeof inc.invisibleInk === 'boolean' ? inc.invisibleInk : prev.invisibleInk,
+            };
+          }
+          if (msg.exquisiteCorpseOptions) {
+            const prev: ExquisiteCorpseOptions = table.exquisiteCorpseOptions ?? {
+              ...DEFAULT_EXQUISITE_CORPSE_OPTIONS,
+            };
+            const inc = msg.exquisiteCorpseOptions;
+            table.exquisiteCorpseOptions = {
+              drawSeconds:
+                inc.drawSeconds === 45 || inc.drawSeconds === 60 || inc.drawSeconds === 90
+                  ? inc.drawSeconds
+                  : prev.drawSeconds,
+              themeMode:
+                inc.themeMode === 'free' || inc.themeMode === 'themed'
+                  ? inc.themeMode
+                  : prev.themeMode,
+              invisibleInk:
+                typeof inc.invisibleInk === 'boolean' ? inc.invisibleInk : prev.invisibleInk,
+            };
+          }
+          if (msg.artAuctionOptions) {
+            const prev: ArtAuctionOptions = table.artAuctionOptions ?? {
+              ...DEFAULT_ART_AUCTION_OPTIONS,
+            };
+            const inc = msg.artAuctionOptions;
+            table.artAuctionOptions = {
+              drawSeconds:
+                inc.drawSeconds === 45 || inc.drawSeconds === 60 || inc.drawSeconds === 90
+                  ? inc.drawSeconds
+                  : prev.drawSeconds,
+              bidSeconds:
+                inc.bidSeconds === 20 || inc.bidSeconds === 30 || inc.bidSeconds === 45
+                  ? inc.bidSeconds
+                  : prev.bidSeconds,
+              startingBudget:
+                inc.startingBudget === 1000 ||
+                inc.startingBudget === 1500 ||
+                inc.startingBudget === 2000
+                  ? inc.startingBudget
+                  : prev.startingBudget,
+              invisibleInk:
+                typeof inc.invisibleInk === 'boolean' ? inc.invisibleInk : prev.invisibleInk,
+            };
+          }
+          if (msg.scribbleArtOptions) {
+            const prev: ScribbleArtOptions = table.scribbleArtOptions ?? {
+              ...DEFAULT_SCRIBBLE_ART_OPTIONS,
+            };
+            const inc = msg.scribbleArtOptions;
+            table.scribbleArtOptions = {
+              totalRounds:
+                inc.totalRounds === 1 || inc.totalRounds === 2 || inc.totalRounds === 3
+                  ? inc.totalRounds
+                  : prev.totalRounds,
+              drawSeconds:
+                inc.drawSeconds === 45 || inc.drawSeconds === 60 || inc.drawSeconds === 90
+                  ? inc.drawSeconds
+                  : prev.drawSeconds,
+              scribbleSource:
+                inc.scribbleSource === 'shared' || inc.scribbleSource === 'players'
+                  ? inc.scribbleSource
+                  : prev.scribbleSource,
+              invisibleInk:
+                typeof inc.invisibleInk === 'boolean' ? inc.invisibleInk : prev.invisibleInk,
+            };
+          }
+          table.readyPlayerIds = [];
+          broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'dice') {
+          if (msg.diceGame === 'farkle') {
+            table.diceGame = msg.diceGame as DiceGameType;
+          }
+          if (msg.farkleOptions) {
+            const prev: FarkleOptions = table.farkleOptions ?? { ...DEFAULT_FARKLE_OPTIONS };
+            const inc = msg.farkleOptions;
+            table.farkleOptions = {
+              targetScore:
+                inc.targetScore === 5000 || inc.targetScore === 10000
+                  ? inc.targetScore
+                  : prev.targetScore,
+              entryThreshold:
+                inc.entryThreshold === 0 || inc.entryThreshold === 500
+                  ? inc.entryThreshold
+                  : prev.entryThreshold,
+            };
+          }
           table.readyPlayerIds = [];
           broadcastTable(currentRoom, table);
           return;
@@ -867,6 +1206,69 @@ async function startServer() {
         }
 
         if (table.gameType === 'pictionary') {
+          if (table.drawingGame === 'fake_artist') {
+            const state = table.state as FakeArtistFullState;
+            const res = applyFakeArtistAction(state, player.seatIndex, action, allowAny);
+            if (res.error) {
+              sendMsg(ws, { type: 'toast', message: res.error });
+              return;
+            }
+            table.state = res.state;
+            if (res.state.phase === 'match_finished') table.status = 'finished';
+            broadcastTable(currentRoom, table);
+            return;
+          }
+
+          if (table.drawingGame === 'telephone') {
+            const state = table.state as TelephoneFullState;
+            const res = applyTelephoneAction(state, player.seatIndex, action, allowAny);
+            if (res.error) {
+              sendMsg(ws, { type: 'toast', message: res.error });
+              return;
+            }
+            table.state = res.state;
+            broadcastTable(currentRoom, table);
+            return;
+          }
+
+          if (table.drawingGame === 'exquisite_corpse') {
+            const state = table.state as ExquisiteCorpseFullState;
+            const res = applyCorpseAction(state, player.seatIndex, action, allowAny);
+            if (res.error) {
+              sendMsg(ws, { type: 'toast', message: res.error });
+              return;
+            }
+            table.state = res.state;
+            broadcastTable(currentRoom, table);
+            return;
+          }
+
+          if (table.drawingGame === 'art_auction') {
+            const state = table.state as ArtAuctionFullState;
+            const res = applyArtAuctionAction(state, player.seatIndex, action, allowAny);
+            if (res.error) {
+              sendMsg(ws, { type: 'toast', message: res.error });
+              return;
+            }
+            table.state = res.state;
+            if (res.state.phase === 'match_finished') table.status = 'finished';
+            broadcastTable(currentRoom, table);
+            return;
+          }
+
+          if (table.drawingGame === 'scribble_art') {
+            const state = table.state as ScribbleArtFullState;
+            const res = applyScribbleArtAction(state, player.seatIndex, action, allowAny);
+            if (res.error) {
+              sendMsg(ws, { type: 'toast', message: res.error });
+              return;
+            }
+            table.state = res.state;
+            if (res.state.phase === 'match_finished') table.status = 'finished';
+            broadcastTable(currentRoom, table);
+            return;
+          }
+
           const state = table.state as PictionaryFullState;
           const res = applyPictionaryAction(state, player.seatIndex, action, allowAny);
           if (res.error) {
@@ -875,6 +1277,19 @@ async function startServer() {
           }
           table.state = res.state;
           if (res.state.phase === 'match_finished') table.status = 'finished';
+          broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'dice') {
+          const state = table.state as FarkleState;
+          const res = applyFarkleAction(state, player.seatIndex, action, allowAny);
+          if (res.error) {
+            sendMsg(ws, { type: 'toast', message: res.error });
+            return;
+          }
+          table.state = res.state;
+          if (res.state.phase === 'finished') table.status = 'finished';
           broadcastTable(currentRoom, table);
           return;
         }
@@ -896,7 +1311,10 @@ async function startServer() {
     });
   });
 
-  const isProd = process.env.NODE_ENV === 'production';
+  const distPath = path.resolve(__dirname, 'dist');
+  const isProd =
+    process.env.NODE_ENV === 'production' ||
+    (process.env.NODE_ENV !== 'development' && fs.existsSync(path.join(distPath, 'index.html')));
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -905,7 +1323,6 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
     app.use(express.static(distPath));
     app.get('*', (_req, res) => {
       res.sendFile(path.join(distPath, 'index.html'));

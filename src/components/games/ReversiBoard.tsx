@@ -57,9 +57,9 @@ export function ReversiBoard({
   const p1Name = practiceMode ? 'Beyaz (Pratik)' : seatNames[1] ?? 'Beyaz';
 
   return (
-    <div className="flex flex-col items-center justify-center gap-3 w-full h-full max-w-xl mx-auto px-2 py-1">
-      {/* Top Scoreboard & Turn Notice */}
-      <div className="w-full flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#21140d]/95 border border-amber-200/12 text-xs sm:text-sm">
+    <div className="flex flex-col mland:flex-row items-center justify-center gap-3 w-full h-full max-w-xl mland:max-w-4xl mx-auto px-2 py-1 mland:py-0">
+      {/* Top Scoreboard & Turn Notice (portrait & desktop) */}
+      <div className="w-full mland:hidden flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 rounded-xl bg-[#21140d]/95 border border-amber-200/12 text-xs sm:text-sm">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-1.5">
             <span className="w-4 h-4 rounded-full bg-gradient-to-br from-[#3b332f] to-[#110d0b] border border-amber-200/40" />
@@ -81,7 +81,7 @@ export function ReversiBoard({
       </div>
 
       {/* 8x8 Emerald Felt Reversi Board */}
-      <div className="w-full max-w-[min(86vw,480px)] aspect-square p-2.5 rounded-2xl bg-[#3e2313] border-2 border-[#7c4d2b] shadow-2xl">
+      <div className="w-full max-w-[min(86vw,480px)] mland:w-[min(calc(100dvh-54px),54vw)] mland:max-w-none mland:shrink-0 aspect-square p-2.5 mland:p-1.5 rounded-2xl mland:rounded-xl bg-[#3e2313] border-2 border-[#7c4d2b] shadow-2xl">
         <div className="grid grid-cols-8 grid-rows-8 w-full h-full gap-[2px] p-[2px] rounded-lg bg-[#0d3523]">
           {state.board.map((row, r) =>
             row.map((cell, c) => {
@@ -125,7 +125,7 @@ export function ReversiBoard({
                       } ${isLast ? 'ring-2 ring-amber-400/80' : ''}`}
                     />
                   ) : flipCount ? (
-                    <span className="flex items-center justify-center w-6 h-6 rounded-full bg-amber-300/20 border border-amber-300/60 text-[10px] font-mono-num font-bold text-amber-200">
+                    <span className="flex items-center justify-center w-6 h-6 mland:w-5 mland:h-5 rounded-full bg-amber-300/20 border border-amber-300/60 text-[10px] mland:text-[9px] font-mono-num font-bold text-amber-200">
                       +{flipCount}
                     </span>
                   ) : null}
@@ -136,8 +136,52 @@ export function ReversiBoard({
         </div>
       </div>
 
-      {/* Bottom Hint or Rematch CTA */}
-      <div className="w-full flex items-center justify-between gap-2 px-3 text-xs">
+      {/* Mobile Landscape Side Panel */}
+      <div className="hidden mland:flex flex-col justify-between gap-2.5 flex-1 max-w-[270px] h-full max-h-[calc(100dvh-54px)] p-3 rounded-xl bg-[#21140d]/95 border border-amber-200/12">
+        <div className="space-y-2">
+          <div className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#160e09] border border-amber-200/10 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-4 h-4 rounded-full bg-gradient-to-br from-[#3b332f] to-[#110d0b] border border-amber-200/40 shrink-0" />
+              <span className={`truncate ${state.turn === 0 && state.winner === null ? 'font-bold text-amber-300' : 'text-[#e9dbc8]'}`}>
+                {p0Name}
+              </span>
+            </div>
+            <span className="font-mono-num text-base font-bold text-amber-100">{state.counts[0]}</span>
+          </div>
+          <div className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#160e09] border border-amber-200/10 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-4 h-4 rounded-full bg-gradient-to-br from-[#ffffff] to-[#d6cbb9] border border-amber-900/40 shrink-0" />
+              <span className={`truncate ${state.turn === 1 && state.winner === null ? 'font-bold text-amber-300' : 'text-[#e9dbc8]'}`}>
+                {p1Name}
+              </span>
+            </div>
+            <span className="font-mono-num text-base font-bold text-amber-100">{state.counts[1]}</span>
+          </div>
+        </div>
+
+        <div className="text-xs font-semibold text-amber-100/90 leading-snug">
+          {state.notice}
+        </div>
+
+        <div className="space-y-2">
+          <p className="text-[11px] text-amber-200/55 leading-snug">
+            Rakip taşları yatay, dikey veya çapraz sıkıştırarak kendi rengine çevir.
+          </p>
+          {state.winner !== null && (
+            <button
+              type="button"
+              onClick={onRematch}
+              className="w-full flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-semibold text-xs transition-colors whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Tekrar Oyna
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Bottom Hint or Rematch CTA (portrait & desktop) */}
+      <div className="w-full mland:hidden flex items-center justify-between gap-2 px-3 text-xs">
         <span className="text-amber-200/55">
           Rakip taşları yatay, dikey veya çapraz sıkıştırarak kendi rengine çevir.
         </span>
