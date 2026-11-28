@@ -186,7 +186,7 @@ export const DEFAULT_REVERSI_OPTIONS: ReversiOptions = {
 
 export type DrinkType = 'none' | 'tea' | 'coffee';
 
-export type CafeTrackId = 'lo_fi' | 'hicaz' | 'jazz' | 'rain';
+export type CafeTrackId = 'lo_fi' | 'hicaz' | 'jazz' | 'halay' | 'rain';
 
 export interface CafeTrackDef {
   id: CafeTrackId;
@@ -213,6 +213,12 @@ export const CAFE_TRACKS: CafeTrackDef[] = [
     title: 'Kadife Caz',
     subtitle: 'Kafe Piyano & Kontrbas',
     mood: 'Akustik',
+  },
+  {
+    id: 'halay',
+    title: 'Kafe Halayı',
+    subtitle: 'Davul · Zurna · Bağlama · Tef',
+    mood: 'Coşkulu',
   },
   {
     id: 'rain',
@@ -346,10 +352,36 @@ export interface TableSession {
 
 export interface RoomSnapshot {
   roomCode: string;
+  hostId?: string | null;
   players: CafePlayer[];
   tables: Record<string, TableSession>;
   music?: RoomMusicState;
   dancerTips?: number;
+  cat?: CafeCatState;
+  halayIds?: string[];
+}
+
+export type CafeCatMode = 'walking' | 'sitting' | 'sleeping';
+
+export interface CafeCatState {
+  name: string;
+  x: number;
+  y: number;
+  targetX: number;
+  targetY: number;
+  facing: number;
+  mode: CafeCatMode;
+  pettedAt: number;
+  pettedBy: string | null;
+  petCount: number;
+}
+
+export interface CatPetEvent {
+  id: string;
+  playerId: string;
+  playerName: string;
+  at: number;
+  reaction: string;
 }
 
 export interface DancerTipEvent {
@@ -638,6 +670,10 @@ export type ClientMessage =
       type: 'room:leave';
     }
   | {
+      type: 'room:kick';
+      targetPlayerId: string;
+    }
+  | {
       type: 'ping';
     }
   | {
@@ -666,6 +702,15 @@ export type ClientMessage =
     }
   | {
       type: 'dancer:tip';
+    }
+  | {
+      type: 'cat:pet';
+    }
+  | {
+      type: 'halay:toggle';
+    }
+  | {
+      type: 'halay:leave';
     }
   | {
       type: 'table:sit';
@@ -771,6 +816,27 @@ export type ServerMessage =
       type: 'dancer:tipped';
       tip: DancerTipEvent;
       totalTips: number;
+    }
+  | {
+      type: 'cat:updated';
+      cat: CafeCatState;
+    }
+  | {
+      type: 'cat:petted';
+      event: CatPetEvent;
+      cat: CafeCatState;
+    }
+  | {
+      type: 'room:halay';
+      halayIds: string[];
+    }
+  | {
+      type: 'room:host';
+      hostId: string | null;
+    }
+  | {
+      type: 'room:kicked';
+      reason: string;
     }
   | {
       type: 'toast';

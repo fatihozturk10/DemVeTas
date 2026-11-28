@@ -8,13 +8,22 @@ import {
   TEA_BAR_RECT,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  type CafeCatState,
   type CafePlayer,
   type CafeTableDef,
+  type CatPetEvent,
   type DancerTipEvent,
   type TableSession,
 } from '../shared/types';
 
 export interface RenderPlayer extends CafePlayer {
+  renderX: number;
+  renderY: number;
+  renderFacing: number;
+  walkCycle: number;
+}
+
+export interface RenderCat extends CafeCatState {
   renderX: number;
   renderY: number;
   renderFacing: number;
@@ -36,9 +45,13 @@ export interface CafeRenderInput {
   nearTeaBar: boolean;
   nearJukebox?: boolean;
   nearDancer?: boolean;
+  nearCat?: boolean;
   musicPlaying?: boolean;
   dancerTips?: number;
   tipEvents?: DancerTipEvent[];
+  cat?: RenderCat | null;
+  catPetEvents?: CatPetEvent[];
+  halayIds?: string[];
   walkTarget: { x: number; y: number; at: number } | null;
 }
 
@@ -980,25 +993,52 @@ function drawTable(
   ctx.restore();
 }
 
+function getHalayMotion(time: number, musicPlaying: boolean) {
+  const speed = musicPlaying ? 7.4 : 5.6;
+  const phase = time * speed;
+  return {
+    bounce: -Math.abs(Math.sin(phase)) * 6.2,
+    sway: Math.sin(phase * 0.5) * 3.2,
+    handLift: Math.sin(phase) * 4.2,
+    stepPhase: phase,
+  };
+}
+
 function drawPlayer(
   ctx: CanvasRenderingContext2D,
   p: RenderPlayer,
   isLocal: boolean,
-  nowMs: number
+  nowMs: number,
+  time: number,
+  halayIndex: number,
+  musicPlaying: boolean
 ) {
   ctx.save();
-  const bob = p.moving && !p.seatedTableId ? Math.sin(p.walkCycle * 10) * 2.5 : 0;
+  const inHalay = halayIndex >= 0 && !p.seatedTableId;
+  const halay = inHalay ? getHalayMotion(time, musicPlaying) : null;
+  const bob = halay
+    ? halay.bounce
+    : p.moving && !p.seatedTableId
+    ? Math.sin(p.walkCycle * 10) * 2.5
+    : 0;
+  const swayX = halay ? halay.sway : 0;
   const px = p.renderX;
   const py = p.renderY;
 
   // Ground shadow
   ctx.fillStyle = 'rgba(10, 6, 4, 0.38)';
   ctx.beginPath();
-  ctx.ellipse(px, py + 15, 17, 10, 0, 0, Math.PI * 2);
+  ctx.ellipse(px, py + 15, inHalay ? 18 : 17, 10, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Subtle brass selection ring under local player
-  if (isLocal && !p.seatedTableId) {
+  // Festive crimson-gold ring under Halaybaşı or brass selection ring under local player
+  if (inHalay && halayIndex === 0) {
+    ctx.strokeStyle = 'rgba(244, 63, 94, 0.78)';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(px, py + 14, 22, 13, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (isLocal && !p.seatedTableId) {
     ctx.strokeStyle = 'rgba(245, 185, 92, 0.65)';
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1007,20 +1047,64 @@ function drawPlayer(
   }
 
   ctx.save();
-  ctx.translate(px, py + bob);
+  ctx.translate(px + swayX, py + bob);
 
   // Slight rotation toward facing for shoulders
   const dirX = Math.cos(p.renderFacing);
   const dirY = Math.sin(p.renderFacing);
 
-  // Feet animation while walking
-  if (p.moving && !p.seatedTableId) {
+  // Feet animation while walking or dancing Halay
+  if (inHalay && halay) {
+    const kick = Math.sin(halay.stepPhase) * 4.5;
+    ctx.fillStyle = '#241812';
+    ctx.beginPath();
+    ctx.ellipse(-6 + kick * 0.6, 13 - Math.max(0, kick) * 0.6, 5.2, 3.5, 0, 0, Math.PI * 2);
+    ctx.ellipse(6 + kick * 0.6, 13 - Math.max(0, -kick) * 0.6, 5.2, 3.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (p.moving && !p.seatedTableId) {
     const stride = Math.sin(p.walkCycle * 10) * 5;
     ctx.fillStyle = '#241812';
     ctx.beginPath();
     ctx.ellipse(-6 + dirX * stride, 13 + dirY * stride * 0.5, 5, 3.5, 0, 0, Math.PI * 2);
     ctx.ellipse(6 - dirX * stride, 13 - dirY * stride * 0.5, 5, 3.5, 0, 0, Math.PI * 2);
     ctx.fill();
+  }
+
+  // Halaybaşı raised arm & fluttering crimson-gold mendil (handkerchief)
+  if (inHalay && halayIndex === 0 && halay) {
+    const waveX = Math.sin(halay.stepPhase * 1.1) * 5.5;
+    const waveY = Math.cos(halay.stepPhase * 1.1) * 4;
+    const hx = -19 + waveX * 0.6;
+    const hy = -18 + waveY * 0.6;
+
+    // Raised sleeve + arm
+    ctx.strokeStyle = p.avatar.jacketColor;
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-12, 1);
+    ctx.quadraticCurveTo(-20, -6, hx, hy);
+    ctx.stroke();
+    ctx.fillStyle = p.avatar.skinTone;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Fluttering red & gold embroidered Mendil
+    ctx.save();
+    ctx.translate(hx, hy);
+    ctx.fillStyle = '#e11d48';
+    ctx.strokeStyle = '#fde047';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(-10 + waveX * 0.5, -9 - waveY * 0.4, -15 + waveX, -2 + waveY * 0.5);
+    ctx.quadraticCurveTo(-9 + waveX * 0.4, 8 + waveY * 0.4, -2 + waveX * 0.3, 11);
+    ctx.quadraticCurveTo(3, 5, 0, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
   }
 
   // Torso / Jacket
@@ -1938,6 +2022,518 @@ function drawMoneyThrowEffects(
   }
 }
 
+function drawHeartShape(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+  alpha: number
+) {
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.translate(x, y);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, size * 0.35);
+  ctx.bezierCurveTo(-size, -size * 0.4, -size * 0.55, -size * 1.1, 0, -size * 0.38);
+  ctx.bezierCurveTo(size * 0.55, -size * 1.1, size, -size * 0.4, 0, size * 0.35);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawCafeCat(
+  ctx: CanvasRenderingContext2D,
+  cat: RenderCat,
+  time: number,
+  nowMs: number,
+  nearCat: boolean,
+  petEvents: CatPetEvent[]
+) {
+  const px = cat.renderX;
+  const py = cat.renderY;
+  const latestPet = petEvents.length > 0 ? petEvents[petEvents.length - 1] : null;
+  const petAge = latestPet ? nowMs - latestPet.at : Infinity;
+  const isHappy = petAge >= 0 && petAge < 2800;
+
+  ctx.save();
+
+  // Warm interactive ring when player stands near Tarçın
+  if (nearCat) {
+    const pulse = 0.55 + Math.sin(time * 4.5) * 0.25;
+    ctx.strokeStyle = `rgba(251, 191, 36, ${pulse})`;
+    ctx.setLineDash([4, 4]);
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.ellipse(px, py + 7, 22, 13, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Soft ground shadow
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.32)';
+  ctx.beginPath();
+  ctx.ellipse(px, py + 8, cat.mode === 'sleeping' ? 15 : 13, 7, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const purrJitter = isHappy ? Math.sin(time * 36) * 0.65 : 0;
+
+  if (cat.mode === 'sleeping') {
+    // Curled-up warm ginger tabby cinnamon-roll ball
+    const breath = 1 + Math.sin(time * 2.4) * 0.035;
+    ctx.save();
+    ctx.translate(px, py + 2);
+    ctx.scale(breath, 2 - breath);
+
+    // Curled body
+    ctx.fillStyle = '#de7a35';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 14, 9.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(60, 26, 10, 0.45)';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    // Tabby stripes across curled back
+    ctx.strokeStyle = '#9c4316';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    for (const sx of [-5, 0, 5]) {
+      ctx.beginPath();
+      ctx.moveTo(sx - 1.5, -7.5);
+      ctx.quadraticCurveTo(sx, -2, sx + 1.5, 2.5);
+      ctx.stroke();
+    }
+
+    // Curled tail tucked around front
+    ctx.strokeStyle = '#c86424';
+    ctx.lineWidth = 3.8;
+    ctx.beginPath();
+    ctx.arc(0, 1, 10.5, 0.15 * Math.PI, 0.92 * Math.PI);
+    ctx.stroke();
+
+    // Tucked head
+    ctx.fillStyle = '#e58842';
+    ctx.beginPath();
+    ctx.arc(-6.5, 1.5, 6.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Ears
+    ctx.fillStyle = '#de7a35';
+    ctx.beginPath();
+    ctx.moveTo(-12, -2);
+    ctx.lineTo(-10.5, -8.5);
+    ctx.lineTo(-6.5, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(-5, -4.5);
+    ctx.lineTo(-2, -8.2);
+    ctx.lineTo(-1, -2);
+    ctx.closePath();
+    ctx.fill();
+
+    // Closed peaceful sleeping eyes
+    ctx.strokeStyle = '#3b1d0d';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(-9, 2, 1.6, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(-4.8, 2, 1.6, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+    ctx.restore();
+
+    // Floating cozy "z Z" sleep letters
+    for (let i = 0; i < 3; i++) {
+      const cycle = (time * 0.42 + i * 0.33) % 1;
+      const zx = px + 6 + Math.sin(cycle * Math.PI * 2) * 4 + i * 3;
+      const zy = py - 8 - cycle * 22;
+      const zAlpha = cycle < 0.2 ? cycle / 0.2 : Math.max(0, 1 - (cycle - 0.55) / 0.45);
+      ctx.save();
+      ctx.globalAlpha = zAlpha * 0.8;
+      ctx.font = `700 ${9 + i * 1.5}px "Plus Jakarta Sans", sans-serif`;
+      ctx.fillStyle = '#fde68a';
+      ctx.fillText(i === 2 ? 'Z' : 'z', zx, zy);
+      ctx.restore();
+    }
+  } else if (cat.mode === 'walking') {
+    const faceLeft = Math.cos(cat.renderFacing) < -0.1;
+    const step = Math.sin(cat.walkCycle * 11);
+    const bounce = Math.abs(step) * 1.8;
+
+    ctx.save();
+    ctx.translate(px, py - bounce);
+    if (faceLeft) ctx.scale(-1, 1);
+
+    // Swishing upright tail
+    ctx.strokeStyle = '#c86424';
+    ctx.lineWidth = 3.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-11, -1);
+    ctx.quadraticCurveTo(-18, -10 + Math.sin(time * 6) * 3, -13, -17);
+    ctx.stroke();
+
+    // Tiny walking paws
+    ctx.fillStyle = '#fde8cf';
+    ctx.beginPath();
+    ctx.ellipse(-6 + step * 3.5, 6.5, 2.8, 2, 0, 0, Math.PI * 2);
+    ctx.ellipse(-1 - step * 3.5, 6.5, 2.8, 2, 0, 0, Math.PI * 2);
+    ctx.ellipse(5 - step * 3.5, 6.5, 2.8, 2, 0, 0, Math.PI * 2);
+    ctx.ellipse(9 + step * 3.5, 6.5, 2.8, 2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Elongated body
+    ctx.fillStyle = '#de7a35';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 12.5, 6.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(60, 26, 10, 0.4)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Tabby back stripes
+    ctx.strokeStyle = '#9c4316';
+    ctx.lineWidth = 1.8;
+    for (const sx of [-5, -1, 3]) {
+      ctx.beginPath();
+      ctx.moveTo(sx, -6);
+      ctx.lineTo(sx - 1, -0.5);
+      ctx.stroke();
+    }
+
+    // Emerald collar & gold bell
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(7, -4);
+    ctx.lineTo(8, 3);
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(9.5, 3, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head
+    ctx.fillStyle = '#e58842';
+    ctx.beginPath();
+    ctx.arc(11, -5.5, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(60, 26, 10, 0.4)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Perky pointed ears
+    ctx.fillStyle = '#de7a35';
+    ctx.beginPath();
+    ctx.moveTo(6.5, -10.5);
+    ctx.lineTo(8, -16.5);
+    ctx.lineTo(11.5, -11.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(11.5, -11.5);
+    ctx.lineTo(15, -16.5);
+    ctx.lineTo(16, -9.5);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bright green eye + tiny pink nose
+    ctx.fillStyle = '#1b1411';
+    ctx.beginPath();
+    ctx.arc(13.8, -6, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fb7185';
+    ctx.beginPath();
+    ctx.arc(17.2, -4.5, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  } else {
+    // Sitting pose (facing forward, blinking or happy ^ ^ when petted)
+    const tailWag = Math.sin(time * (isHappy ? 9 : 3.2)) * (isHappy ? 5 : 2.8);
+    ctx.save();
+    ctx.translate(px + purrJitter, py);
+
+    // Curled swishing tail behind body
+    ctx.strokeStyle = '#c86424';
+    ctx.lineWidth = 3.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(7, 4);
+    ctx.quadraticCurveTo(16 + tailWag, 2, 14 + tailWag, -7);
+    ctx.stroke();
+
+    // Seated body
+    ctx.fillStyle = '#de7a35';
+    ctx.beginPath();
+    ctx.ellipse(0, 1, 9.5, 8.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(60, 26, 10, 0.4)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Cream chest & tucked front paws
+    ctx.fillStyle = '#fde8cf';
+    ctx.beginPath();
+    ctx.ellipse(0, 3, 5.2, 5.5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(-4.2, 7.5, 3, 2.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(4.2, 7.5, 3, 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Emerald collar & gold bell
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(-6, -3.5);
+    ctx.quadraticCurveTo(0, -1, 6, -3.5);
+    ctx.stroke();
+    ctx.fillStyle = '#fde047';
+    ctx.beginPath();
+    ctx.arc(0, -1.2, 2, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head
+    ctx.fillStyle = '#e58842';
+    ctx.beginPath();
+    ctx.arc(0, -9.5, 8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(60, 26, 10, 0.4)';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+
+    // Pointed ears with pink inner triangles
+    ctx.fillStyle = '#de7a35';
+    ctx.beginPath();
+    ctx.moveTo(-7.2, -13);
+    ctx.lineTo(-6.2, -20.5);
+    ctx.lineTo(-1.5, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(7.2, -13);
+    ctx.lineTo(6.2, -20.5);
+    ctx.lineTo(1.5, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = '#fda4af';
+    ctx.beginPath();
+    ctx.moveTo(-6, -14.2);
+    ctx.lineTo(-5.5, -18.2);
+    ctx.lineTo(-2.8, -15.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(6, -14.2);
+    ctx.lineTo(5.5, -18.2);
+    ctx.lineTo(2.8, -15.8);
+    ctx.closePath();
+    ctx.fill();
+
+    // Forehead tabby M stripes
+    ctx.strokeStyle = '#9c4316';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-2.2, -16);
+    ctx.lineTo(-1.8, -13.2);
+    ctx.moveTo(0, -16.5);
+    ctx.lineTo(0, -13);
+    ctx.moveTo(2.2, -16);
+    ctx.lineTo(1.8, -13.2);
+    ctx.stroke();
+
+    // Eyes (happy ^ ^ when petted, occasional cute blink otherwise)
+    const blink = !isHappy && Math.sin(time * 1.4) > 0.96;
+    if (isHappy) {
+      ctx.strokeStyle = '#2d160b';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(-3.2, -8.5, 2, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(3.2, -8.5, 2, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      // Rosy blush
+      ctx.fillStyle = 'rgba(244, 63, 94, 0.3)';
+      ctx.beginPath();
+      ctx.ellipse(-5.4, -7, 1.8, 1.1, 0, 0, Math.PI * 2);
+      ctx.ellipse(5.4, -7, 1.8, 1.1, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (blink) {
+      ctx.strokeStyle = '#2d160b';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(-4.8, -9.2);
+      ctx.lineTo(-1.6, -9.2);
+      ctx.moveTo(1.6, -9.2);
+      ctx.lineTo(4.8, -9.2);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#1b1411';
+      ctx.beginPath();
+      ctx.arc(-3.2, -9.5, 1.5, 0, Math.PI * 2);
+      ctx.arc(3.2, -9.5, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(-2.7, -10, 0.55, 0, Math.PI * 2);
+      ctx.arc(3.7, -10, 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Pink nose & whiskers
+    ctx.fillStyle = '#fb7185';
+    ctx.beginPath();
+    ctx.moveTo(-1.4, -7);
+    ctx.lineTo(1.4, -7);
+    ctx.lineTo(0, -5.6);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 245, 232, 0.65)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(-5.5, -7);
+    ctx.lineTo(-10.5, -7.8);
+    ctx.moveTo(-5.5, -5.8);
+    ctx.lineTo(-10.2, -5.2);
+    ctx.moveTo(5.5, -7);
+    ctx.lineTo(10.5, -7.8);
+    ctx.moveTo(5.5, -5.8);
+    ctx.lineTo(10.2, -5.2);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
+  // Subtle nameplate under Tarçın
+  ctx.font = '700 10.5px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.82)';
+  ctx.fillText(cat.name, px + 1, py + 21);
+  ctx.fillStyle = nearCat ? '#fde68a' : '#f7d9b0';
+  ctx.fillText(cat.name, px, py + 20);
+
+  // Floating hearts & sweet purr bubble when petted!
+  for (const evt of petEvents) {
+    const age = nowMs - evt.at;
+    if (age < 0 || age > 2500) continue;
+    const seed = hashSeed(evt.id);
+    for (let i = 0; i < 5; i++) {
+      const delay = i * 95;
+      const hAge = age - delay;
+      if (hAge < 0 || hAge > 1650) continue;
+      const t = hAge / 1650;
+      const hx =
+        px + (seededRand(seed, i * 3 + 1) - 0.5) * 26 + Math.sin(t * Math.PI * 3 + i) * 5;
+      const hy = py - 20 - t * 34;
+      const hAlpha = t < 0.15 ? t / 0.15 : t > 0.65 ? Math.max(0, 1 - (t - 0.65) / 0.35) : 1;
+      const col = i % 2 === 0 ? '#fb7185' : '#f43f5e';
+      drawHeartShape(ctx, hx, hy, 5.2 + (i % 2) * 1.4, col, hAlpha);
+    }
+  }
+
+  if (latestPet && petAge >= 0 && petAge < 2400) {
+    const alpha = petAge > 1900 ? Math.max(0, 1 - (petAge - 1900) / 500) : 1;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
+    const bw = Math.max(58, ctx.measureText(latestPet.reaction).width + 16);
+    const bx = px - bw / 2;
+    const by = py - 48;
+    ctx.fillStyle = '#fff9f2';
+    drawRoundedRect(ctx, bx, by, bw, 22, 10);
+    ctx.fill();
+    ctx.strokeStyle = '#fb7185';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    ctx.fillStyle = '#9f1239';
+    ctx.textAlign = 'center';
+    ctx.fillText(latestPet.reaction, px, by + 15);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+function drawHalayHandLinks(
+  ctx: CanvasRenderingContext2D,
+  players: RenderPlayer[],
+  halayIds: string[],
+  time: number,
+  musicPlaying: boolean
+) {
+  if (!halayIds || halayIds.length < 2) return;
+  const byId = new Map<string, RenderPlayer>();
+  for (const p of players) byId.set(p.id, p);
+
+  const halay = getHalayMotion(time, musicPlaying);
+  ctx.save();
+  ctx.lineCap = 'round';
+
+  for (let i = 0; i < halayIds.length - 1; i++) {
+    const a = byId.get(halayIds[i]);
+    const b = byId.get(halayIds[i + 1]);
+    if (!a || !b || a.seatedTableId || b.seatedTableId) continue;
+
+    const ax = a.renderX + halay.sway;
+    const ay = a.renderY + halay.bounce;
+    const bx = b.renderX + halay.sway;
+    const by = b.renderY + halay.bounce;
+    const dist = Math.hypot(bx - ax, by - ay);
+    if (dist > 140) continue;
+
+    const ux = dist > 0.01 ? (bx - ax) / dist : 1;
+    const uy = dist > 0.01 ? (by - ay) / dist : 0;
+
+    // Shoulder anchors
+    const sAx = ax + ux * 12;
+    const sAy = ay + 1 + uy * 8;
+    const sBx = bx - ux * 12;
+    const sBy = by + 1 - uy * 8;
+
+    // Raised clasped hands bouncing together at midpoint
+    const midX = (ax + bx) / 2;
+    const midY = (ay + by) / 2 - 14 - halay.handLift * 0.7;
+
+    // Arm A (jacket color sleeve -> clasped hand)
+    ctx.strokeStyle = a.avatar.jacketColor;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(sAx, sAy);
+    ctx.quadraticCurveTo((sAx + midX) / 2, (sAy + midY) / 2 + 4, midX, midY);
+    ctx.stroke();
+
+    // Arm B (jacket color sleeve -> clasped hand)
+    ctx.strokeStyle = b.avatar.jacketColor;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(sBx, sBy);
+    ctx.quadraticCurveTo((sBx + midX) / 2, (sBy + midY) / 2 + 4, midX, midY);
+    ctx.stroke();
+
+    // Clasped hands highlight
+    ctx.fillStyle = a.avatar.skinTone;
+    ctx.beginPath();
+    ctx.arc(midX - 1.5, midY, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = b.avatar.skinTone;
+    ctx.beginPath();
+    ctx.arc(midX + 1.5, midY, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(20, 12, 8, 0.45)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.arc(midX, midY, 3.8, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
 export function renderCafeWorld(input: CafeRenderInput) {
   const {
     ctx,
@@ -1954,9 +2550,13 @@ export function renderCafeWorld(input: CafeRenderInput) {
     nearTeaBar,
     nearJukebox,
     nearDancer,
+    nearCat,
     musicPlaying,
     dancerTips = 0,
     tipEvents = [],
+    cat,
+    catPetEvents = [],
+    halayIds = [],
     walkTarget,
   } = input;
 
@@ -2102,15 +2702,17 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.setLineDash([]);
   }
 
-  // 6. Tables, Belly Dancer & Players sorted by Y for natural 2.5D depth overlap
+  // 6. Tables, Belly Dancer, Cafe Cat & Players sorted by Y for natural 2.5D depth overlap
   type DrawItem =
     | { kind: 'table'; y: number; def: CafeTableDef }
     | { kind: 'dancer'; y: number }
+    | { kind: 'cat'; y: number; cat: RenderCat }
     | { kind: 'player'; y: number; player: RenderPlayer };
 
   const items: DrawItem[] = [
     ...CAFE_TABLES.map((def) => ({ kind: 'table' as const, y: def.y, def })),
     { kind: 'dancer' as const, y: DANCER_POS.y },
+    ...(cat ? [{ kind: 'cat' as const, y: cat.renderY, cat }] : []),
     ...players.map((player) => ({ kind: 'player' as const, y: player.renderY, player })),
   ];
   items.sort((a, b) => a.y - b.y);
@@ -2128,10 +2730,24 @@ export function renderCafeWorld(input: CafeRenderInput) {
         latestTip,
         dancerTips
       );
+    } else if (item.kind === 'cat') {
+      drawCafeCat(ctx, item.cat, time, nowMs, Boolean(nearCat), catPetEvents);
     } else {
-      drawPlayer(ctx, item.player, item.player.id === localPlayerId, nowMs);
+      const halayIdx = halayIds.indexOf(item.player.id);
+      drawPlayer(
+        ctx,
+        item.player,
+        item.player.id === localPlayerId,
+        nowMs,
+        time,
+        halayIdx,
+        Boolean(musicPlaying)
+      );
     }
   }
+
+  // 6a. Hand-holding Halay raised arms connecting adjacent dancers
+  drawHalayHandLinks(ctx, players, halayIds, time, Boolean(musicPlaying));
 
   // 6b. Flying banknotes, gold coins & "+₺" celebration effects over characters
   drawMoneyThrowEffects(ctx, tipEvents, nowMs);

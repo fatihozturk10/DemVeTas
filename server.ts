@@ -26,10 +26,12 @@ import {
   type AvatarConfig,
   type BattleshipOptions,
   type BoardGameType,
+  type CafeCatState,
   type CafeEmoteId,
   type CafePlayer,
   type CafeTrackId,
   type CardGameType,
+  type CatPetEvent,
   type ClientMessage,
   type DancerTipEvent,
   type DiceGameType,
@@ -150,6 +152,7 @@ const __dirname = path.dirname(__filename);
 
 interface ServerRoom {
   code: string;
+  hostId: string | null;
   players: Map<string, CafePlayer>;
   sockets: Map<string, WebSocket>;
   sessionTokens: Map<string, string>;
@@ -158,6 +161,12 @@ interface ServerRoom {
   music: RoomMusicState;
   dancerTips: number;
   lastTipAt: Map<string, number>;
+  cat: CafeCatState;
+  catWaypointIdx: number;
+  catNextActionAt: number;
+  lastCatPetAt: Map<string, number>;
+  halayIds: string[];
+  halayTrail: Array<{ x: number; y: number }>;
   emptySince: number | null;
 }
 
@@ -170,6 +179,20 @@ const DANCER_TIP_PHRASES = [
   'Bravo!',
 ];
 const DANCER_TIP_AMOUNTS = [50, 100, 100, 200];
+
+const CAT_REACTIONS = ['Mırrr~ ♥', 'Miyav! ♥', 'Pırrr~', 'Mır mır ♥'];
+const CAT_WAYPOINTS: Array<{ x: number; y: number; next: number[] }> = [
+  { x: 165, y: 265, next: [1] },
+  { x: 465, y: 255, next: [0, 2, 3] },
+  { x: 615, y: 245, next: [1, 4] },
+  { x: 438, y: 385, next: [1, 5] },
+  { x: 915, y: 285, next: [2, 7] },
+  { x: 392, y: 565, next: [3, 6] },
+  { x: 465, y: 795, next: [5, 8] },
+  { x: 915, y: 565, next: [4, 8] },
+  { x: 905, y: 795, next: [7, 6] },
+];
+const HALAY_SPACING = 44;
 
 const RECONNECT_GRACE_MS = 45_000;
 const HEARTBEAT_INTERVAL_MS = 20_000;
@@ -230,6 +253,7 @@ function createRoom(): ServerRoom {
   const code = generateRoomCode();
   const room: ServerRoom = {
     code,
+    hostId: null,
     players: new Map(),
     sockets: new Map(),
     sessionTokens: new Map(),
@@ -242,6 +266,23 @@ function createRoom(): ServerRoom {
     },
     dancerTips: 0,
     lastTipAt: new Map(),
+    cat: {
+      name: 'Tarçın',
+      x: CAT_WAYPOINTS[2].x,
+      y: CAT_WAYPOINTS[2].y,
+      targetX: CAT_WAYPOINTS[2].x,
+      targetY: CAT_WAYPOINTS[2].y,
+      facing: Math.PI / 2,
+      mode: 'sitting',
+      pettedAt: 0,
+      pettedBy: null,
+      petCount: 0,
+    },
+    catWaypointIdx: 2,
+    catNextActionAt: Date.now() + 3500,
+    lastCatPetAt: new Map(),
+    halayIds: [],
+    halayTrail: [],
     emptySince: null,
   };
   rooms.set(code, room);
@@ -258,6 +299,7 @@ function clearDisconnectTimer(room: ServerRoom, playerId: string) {
 
 function finalizePlayerDeparture(room: ServerRoom, playerId: string) {
   clearDisconnectTimer(room, playerId);
+  removeFromHalay(room, playerId, true);
   const player = room.players.get(playerId);
   if (player) {
     stopSpectating(room, player, false);
@@ -267,6 +309,17 @@ function finalizePlayerDeparture(room: ServerRoom, playerId: string) {
   room.sockets.delete(playerId);
   room.sessionTokens.delete(playerId);
   broadcast(room, { type: 'player:left', playerId });
+  if (room.hostId === playerId) {
+    const nextHostId = room.players.keys().next().value ?? null;
+    room.hostId = nextHostId;
+    broadcast(room, { type: 'room:host', hostId: nextHostId });
+    if (nextHostId) {
+      const nextHost = room.players.get(nextHostId);
+      if (nextHost) {
+        broadcast(room, { type: 'toast', message: `${nextHost.name} yeni oda kurucusu oldu.` });
+      }
+    }
+  }
   if (room.players.size === 0) {
     room.emptySince = Date.now();
   }
@@ -441,11 +494,124 @@ function buildSnapshotForPlayer(room: ServerRoom, playerId: string): RoomSnapsho
   }
   return {
     roomCode: room.code,
+    hostId: room.hostId,
     players: Array.from(room.players.values()),
     tables: projectedTables,
     music: room.music,
     dancerTips: room.dancerTips,
+    cat: { ...room.cat },
+    halayIds: [...room.halayIds],
   };
+}
+
+function sampleHalayTrail(
+  trail: Array<{ x: number; y: number }>,
+  targetDist: number
+): { x: number; y: number; dx: number; dy: number } {
+  if (trail.length === 0) {
+    return { x: 680, y: 260, dx: -1, dy: 0 };
+  }
+  if (trail.length === 1) {
+    const p = trail[0];
+    const dir = p.x > WORLD_WIDTH - 220 ? -1 : 1;
+    return {
+      x: Math.max(54, Math.min(WORLD_WIDTH - 54, p.x + dir * targetDist)),
+      y: p.y,
+      dx: -dir,
+      dy: 0,
+    };
+  }
+  let acc = 0;
+  for (let i = 0; i < trail.length - 1; i++) {
+    const a = trail[i];
+    const b = trail[i + 1];
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+    if (segLen < 0.001) continue;
+    if (acc + segLen >= targetDist) {
+      const ratio = (targetDist - acc) / segLen;
+      return {
+        x: Math.max(54, Math.min(WORLD_WIDTH - 54, a.x + (b.x - a.x) * ratio)),
+        y: Math.max(106, Math.min(WORLD_HEIGHT - 54, a.y + (b.y - a.y) * ratio)),
+        dx: (a.x - b.x) / segLen,
+        dy: (a.y - b.y) / segLen,
+      };
+    }
+    acc += segLen;
+  }
+  // Extrapolate cleanly past end of trail (e.g. stationary halay line forming)
+  const last = trail[trail.length - 1];
+  const prev = trail[trail.length - 2];
+  let ux = last.x - prev.x;
+  let uy = last.y - prev.y;
+  const ulen = Math.hypot(ux, uy);
+  if (ulen > 0.001) {
+    ux /= ulen;
+    uy /= ulen;
+  } else {
+    ux = last.x > WORLD_WIDTH - 220 ? -1 : 1;
+    uy = 0;
+  }
+  const rem = targetDist - acc;
+  return {
+    x: Math.max(54, Math.min(WORLD_WIDTH - 54, last.x + ux * rem)),
+    y: Math.max(106, Math.min(WORLD_HEIGHT - 54, last.y + uy * rem)),
+    dx: -ux,
+    dy: -uy,
+  };
+}
+
+function syncHalayFollowers(room: ServerRoom, leaderMoving: boolean) {
+  room.halayIds = room.halayIds.filter((pid) => {
+    const p = room.players.get(pid);
+    return Boolean(p && !p.seatedTableId && !p.spectatingTableId);
+  });
+  if (room.halayIds.length === 0) {
+    room.halayTrail = [];
+    return;
+  }
+  const leader = room.players.get(room.halayIds[0]);
+  if (!leader) return;
+  if (room.halayTrail.length === 0) {
+    room.halayTrail = [{ x: leader.x, y: leader.y }];
+  }
+
+  for (let i = 1; i < room.halayIds.length; i++) {
+    const follower = room.players.get(room.halayIds[i]);
+    if (!follower) continue;
+    const sample = sampleHalayTrail(room.halayTrail, i * HALAY_SPACING);
+    follower.x = Math.round(sample.x * 10) / 10;
+    follower.y = Math.round(sample.y * 10) / 10;
+    follower.facing = leaderMoving
+      ? Math.round(Math.atan2(sample.dy, sample.dx) * 100) / 100
+      : Math.PI / 2;
+    follower.moving = leaderMoving;
+    broadcast(room, {
+      type: 'player:moved',
+      playerId: follower.id,
+      x: follower.x,
+      y: follower.y,
+      facing: follower.facing,
+      moving: follower.moving,
+    });
+  }
+}
+
+function removeFromHalay(room: ServerRoom, playerId: string, notify = true) {
+  const idx = room.halayIds.indexOf(playerId);
+  if (idx === -1) return;
+  room.halayIds.splice(idx, 1);
+  if (room.halayIds.length === 0) {
+    room.halayTrail = [];
+  } else {
+    const newLeader = room.players.get(room.halayIds[0]);
+    if (newLeader && idx === 0) {
+      room.halayTrail = [{ x: newLeader.x, y: newLeader.y }];
+    }
+    syncHalayFollowers(room, false);
+  }
+  if (notify) {
+    broadcast(room, { type: 'room:halay', halayIds: [...room.halayIds] });
+  }
 }
 
 function startTableGame(table: TableSession) {
@@ -638,6 +804,47 @@ setInterval(() => {
   }
 }, 1000);
 
+// Tick wandering/sleeping cafe cat AI smoothly (4Hz only for rooms with active players)
+setInterval(() => {
+  const now = Date.now();
+  const dt = 0.25;
+  const catSpeed = 62;
+  for (const room of rooms.values()) {
+    if (room.sockets.size === 0) continue;
+    const cat = room.cat;
+    if (cat.mode === 'walking') {
+      const dx = cat.targetX - cat.x;
+      const dy = cat.targetY - cat.y;
+      const dist = Math.hypot(dx, dy);
+      const step = catSpeed * dt;
+      if (dist <= step + 2) {
+        cat.x = cat.targetX;
+        cat.y = cat.targetY;
+        const willSleep = Math.random() < 0.52;
+        cat.mode = willSleep ? 'sleeping' : 'sitting';
+        cat.facing = Math.PI / 2;
+        room.catNextActionAt =
+          now + (willSleep ? 7000 + Math.random() * 4500 : 4200 + Math.random() * 3200);
+      } else {
+        cat.x = Math.round((cat.x + (dx / dist) * step) * 10) / 10;
+        cat.y = Math.round((cat.y + (dy / dist) * step) * 10) / 10;
+        cat.facing = Math.round(Math.atan2(dy, dx) * 100) / 100;
+      }
+      broadcast(room, { type: 'cat:updated', cat: { ...cat } });
+    } else if (now >= room.catNextActionAt) {
+      const curWp = CAT_WAYPOINTS[room.catWaypointIdx] ?? CAT_WAYPOINTS[0];
+      const nextIdx = curWp.next[Math.floor(Math.random() * curWp.next.length)];
+      const nextWp = CAT_WAYPOINTS[nextIdx];
+      room.catWaypointIdx = nextIdx;
+      cat.targetX = nextWp.x;
+      cat.targetY = nextWp.y;
+      cat.mode = 'walking';
+      cat.facing = Math.round(Math.atan2(nextWp.y - cat.y, nextWp.x - cat.x) * 100) / 100;
+      broadcast(room, { type: 'cat:updated', cat: { ...cat } });
+    }
+  }
+}, 250);
+
 async function startServer() {
   const app = express();
   const PORT = Number(process.env.PORT) || 3000;
@@ -804,6 +1011,9 @@ async function startServer() {
         };
 
         room.emptySince = null;
+        if (msg.type === 'room:create' || !room.hostId || !room.players.has(room.hostId)) {
+          room.hostId = playerId;
+        }
         room.players.set(playerId, player);
         room.sockets.set(playerId, ws);
         room.sessionTokens.set(playerId, sessionToken);
@@ -824,8 +1034,39 @@ async function startServer() {
       const player = currentRoom.players.get(currentPlayerId);
       if (!player) return;
 
+      if (msg.type === 'room:kick') {
+        if (currentRoom.hostId !== currentPlayerId) {
+          sendMsg(ws, {
+            type: 'toast',
+            message: 'Sadece odayı kuran kişi oyuncuları atabilir.',
+          });
+          return;
+        }
+        const targetId = typeof msg.targetPlayerId === 'string' ? msg.targetPlayerId : '';
+        if (!targetId || targetId === currentPlayerId) return;
+        const targetPlayer = currentRoom.players.get(targetId);
+        if (!targetPlayer) return;
+        const targetWs = currentRoom.sockets.get(targetId);
+        if (targetWs && targetWs.readyState === WebSocket.OPEN) {
+          sendMsg(targetWs, {
+            type: 'room:kicked',
+            reason: `${player.name} seni odadan çıkardı.`,
+          });
+        }
+        finalizePlayerDeparture(currentRoom, targetId);
+        broadcast(currentRoom, {
+          type: 'toast',
+          message: `${targetPlayer.name}, oda kurucusu tarafından odadan çıkarıldı.`,
+        });
+        return;
+      }
+
       if (msg.type === 'player:move') {
         if (player.seatedTableId || player.spectatingTableId) return;
+        const halayIdx = currentRoom.halayIds.indexOf(player.id);
+        // Followers in a Halay chain are steered by the Halaybaşı
+        if (halayIdx > 0) return;
+
         const x = Number(msg.x);
         const y = Number(msg.y);
         const facing = Number(msg.facing);
@@ -846,6 +1087,18 @@ async function startServer() {
           },
           player.id
         );
+
+        if (halayIdx === 0 && currentRoom.halayIds.length > 1) {
+          const head = currentRoom.halayTrail[0];
+          if (!head || Math.hypot(player.x - head.x, player.y - head.y) >= 6) {
+            currentRoom.halayTrail.unshift({ x: player.x, y: player.y });
+            const maxLen = Math.max(40, currentRoom.halayIds.length * 16);
+            if (currentRoom.halayTrail.length > maxLen) {
+              currentRoom.halayTrail.length = maxLen;
+            }
+          }
+          syncHalayFollowers(currentRoom, player.moving);
+        }
         return;
       }
 
@@ -937,6 +1190,72 @@ async function startServer() {
         return;
       }
 
+      if (msg.type === 'cat:pet') {
+        if (player.seatedTableId || player.spectatingTableId) return;
+        const cat = currentRoom.cat;
+        const dist = Math.hypot(player.x - cat.x, player.y - cat.y);
+        if (dist > 155) return;
+        const now = Date.now();
+        const prevPet = currentRoom.lastCatPetAt.get(player.id) ?? 0;
+        if (now - prevPet < 450) return;
+        currentRoom.lastCatPetAt.set(player.id, now);
+
+        cat.mode = 'sitting';
+        cat.targetX = cat.x;
+        cat.targetY = cat.y;
+        cat.facing = Math.PI / 2;
+        cat.pettedAt = now;
+        cat.pettedBy = player.name;
+        cat.petCount += 1;
+        currentRoom.catNextActionAt = now + 4800;
+
+        const reaction = CAT_REACTIONS[Math.floor(Math.random() * CAT_REACTIONS.length)];
+        const event: CatPetEvent = {
+          id: `pet-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          playerId: player.id,
+          playerName: player.name,
+          at: now,
+          reaction,
+        };
+        broadcast(currentRoom, {
+          type: 'cat:petted',
+          event,
+          cat: { ...cat },
+        });
+        return;
+      }
+
+      if (msg.type === 'halay:toggle') {
+        if (player.seatedTableId || player.spectatingTableId) return;
+        if (currentRoom.halayIds.includes(player.id)) {
+          removeFromHalay(currentRoom, player.id, true);
+          return;
+        }
+        if (currentRoom.halayIds.length === 0) {
+          currentRoom.halayIds = [player.id];
+          currentRoom.halayTrail = [{ x: player.x, y: player.y }];
+          broadcast(currentRoom, { type: 'room:halay', halayIds: [...currentRoom.halayIds] });
+          broadcast(currentRoom, {
+            type: 'toast',
+            message: `${player.name} mendili kaptı, halaybaşı oldu!`,
+          });
+        } else {
+          currentRoom.halayIds.push(player.id);
+          syncHalayFollowers(currentRoom, false);
+          broadcast(currentRoom, { type: 'room:halay', halayIds: [...currentRoom.halayIds] });
+          broadcast(currentRoom, {
+            type: 'toast',
+            message: `${player.name} el ele halaya katıldı! (${currentRoom.halayIds.length} kişi)`,
+          });
+        }
+        return;
+      }
+
+      if (msg.type === 'halay:leave') {
+        removeFromHalay(currentRoom, player.id, true);
+        return;
+      }
+
       if (msg.type === 'table:sit') {
         const def = CAFE_TABLES.find((t) => t.id === msg.tableId);
         const table = currentRoom.tables[msg.tableId];
@@ -980,6 +1299,7 @@ async function startServer() {
         if (player.seatedTableId) {
           standUpPlayer(currentRoom, player);
         }
+        removeFromHalay(currentRoom, player.id, true);
 
         table.seats[targetSeat] = player.id;
         player.seatedTableId = table.tableId;
@@ -1018,6 +1338,7 @@ async function startServer() {
         if (player.spectatingTableId) {
           stopSpectating(currentRoom, player, false);
         }
+        removeFromHalay(currentRoom, player.id, true);
 
         const list = table.spectatorIds ?? [];
         if (!list.includes(player.id)) {

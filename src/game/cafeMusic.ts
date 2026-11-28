@@ -4,12 +4,118 @@ function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
+interface HalayNote {
+  midi: number;
+  dur: number; // duration in 16th-note steps
+  grace?: number; // optional Turkish çarpma / slide grace note MIDI
+}
+
+// 128-step (8 bars × 16th notes) original Anatolian Halay melody in D Hüseyni/Uşşak
+const HALAY_MELODY: Record<number, HalayNote> = {
+  // ---- Section A: Classic bouncing Anatolian Halay hook (bars 0–3) ----
+  // Bar 0
+  0: { midi: 69, dur: 2, grace: 67 },
+  2: { midi: 67, dur: 1 },
+  3: { midi: 69, dur: 1 },
+  4: { midi: 70, dur: 2, grace: 69 },
+  6: { midi: 69, dur: 1 },
+  7: { midi: 67, dur: 1 },
+  8: { midi: 69, dur: 2, grace: 70 },
+  10: { midi: 67, dur: 1 },
+  11: { midi: 65, dur: 1 },
+  12: { midi: 67, dur: 2 },
+  14: { midi: 69, dur: 2 },
+  // Bar 1
+  16: { midi: 67, dur: 2, grace: 69 },
+  18: { midi: 65, dur: 1 },
+  19: { midi: 64, dur: 1 },
+  20: { midi: 65, dur: 2, grace: 67 },
+  22: { midi: 67, dur: 1 },
+  23: { midi: 65, dur: 1 },
+  24: { midi: 64, dur: 2, grace: 65 },
+  26: { midi: 65, dur: 1 },
+  27: { midi: 64, dur: 1 },
+  28: { midi: 62, dur: 3.6, grace: 64 },
+  // Bar 2
+  32: { midi: 69, dur: 2, grace: 67 },
+  34: { midi: 67, dur: 1 },
+  35: { midi: 69, dur: 1 },
+  36: { midi: 72, dur: 2, grace: 70 },
+  38: { midi: 70, dur: 1 },
+  39: { midi: 69, dur: 1 },
+  40: { midi: 67, dur: 2, grace: 69 },
+  42: { midi: 69, dur: 1 },
+  43: { midi: 67, dur: 1 },
+  44: { midi: 65, dur: 2 },
+  46: { midi: 67, dur: 2 },
+  // Bar 3
+  48: { midi: 65, dur: 2, grace: 67 },
+  50: { midi: 64, dur: 1 },
+  51: { midi: 65, dur: 1 },
+  52: { midi: 67, dur: 2, grace: 69 },
+  54: { midi: 65, dur: 1 },
+  55: { midi: 64, dur: 1 },
+  56: { midi: 62, dur: 2 },
+  58: { midi: 64, dur: 1 },
+  59: { midi: 65, dur: 1 },
+  60: { midi: 62, dur: 3.6, grace: 64 },
+
+  // ---- Section B: High-energy celebratory Halay refrain (bars 4–7) ----
+  // Bar 4
+  64: { midi: 74, dur: 2, grace: 72 },
+  66: { midi: 72, dur: 1 },
+  67: { midi: 74, dur: 1 },
+  68: { midi: 76, dur: 2, grace: 74 },
+  70: { midi: 74, dur: 1 },
+  71: { midi: 72, dur: 1 },
+  72: { midi: 74, dur: 2, grace: 76 },
+  74: { midi: 72, dur: 1 },
+  75: { midi: 70, dur: 1 },
+  76: { midi: 69, dur: 3.6, grace: 70 },
+  // Bar 5
+  80: { midi: 72, dur: 2, grace: 70 },
+  82: { midi: 70, dur: 1 },
+  83: { midi: 72, dur: 1 },
+  84: { midi: 74, dur: 2, grace: 72 },
+  86: { midi: 72, dur: 1 },
+  87: { midi: 70, dur: 1 },
+  88: { midi: 69, dur: 2, grace: 70 },
+  90: { midi: 70, dur: 1 },
+  91: { midi: 69, dur: 1 },
+  92: { midi: 67, dur: 2 },
+  94: { midi: 69, dur: 2 },
+  // Bar 6
+  96: { midi: 70, dur: 2, grace: 69 },
+  98: { midi: 69, dur: 1 },
+  99: { midi: 70, dur: 1 },
+  100: { midi: 72, dur: 2, grace: 70 },
+  102: { midi: 70, dur: 1 },
+  103: { midi: 69, dur: 1 },
+  104: { midi: 67, dur: 2, grace: 69 },
+  106: { midi: 69, dur: 1 },
+  107: { midi: 67, dur: 1 },
+  108: { midi: 65, dur: 2 },
+  110: { midi: 67, dur: 2 },
+  // Bar 7 (16th-note run & triumphant D-A-D turnaround)
+  112: { midi: 67, dur: 1 },
+  113: { midi: 65, dur: 1 },
+  114: { midi: 64, dur: 1 },
+  115: { midi: 65, dur: 1 },
+  116: { midi: 67, dur: 2, grace: 69 },
+  118: { midi: 65, dur: 1 },
+  119: { midi: 64, dur: 1 },
+  120: { midi: 62, dur: 2 },
+  122: { midi: 69, dur: 2, grace: 67 },
+  124: { midi: 62, dur: 3.6, grace: 64 },
+};
+
 /**
  * Self-contained procedural Web Audio API Café Turntable & Ambience Synth.
- * Generates 4 warm, relaxing café tracks with zero external audio dependencies:
+ * Generates 5 café tracks with zero external audio dependencies:
  * - lo_fi: Warm electric piano 7th/9th chords, mellow groove, vinyl crackle
  * - hicaz: Authentic Turkish Hicaz oud/kanun phrasing over soft drone & bendir
  * - jazz: Walking upright bass, brushed swing ride, mellow acoustic piano chords
+ * - halay: 16th-note Anatolian Halay with tokmak/çubuk davul, formant zurna, bağlama & zilli tef
  * - rain: Cozy filtered rainfall against café window + warm room undertone
  */
 class CafeMusicEngine {
@@ -55,7 +161,7 @@ class CafeMusicEngine {
       this.musicBus.gain.value = 1;
       this.musicBus.connect(busFilter);
 
-      // Pre-generate 3s pink-ish noise buffer for rain, brushes, and vinyl warmth
+      // Pre-generate 3s pink-ish noise buffer for rain, brushes, drums, and vinyl warmth
       const len = this.ctx.sampleRate * 3;
       const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
       const data = buf.getChannelData(0);
@@ -210,12 +316,12 @@ class CafeMusicEngine {
       while (this.nextStepTime < horizon) {
         const dur = this.scheduleStep(this.stepIndex, this.nextStepTime);
         this.nextStepTime += dur;
-        this.stepIndex = (this.stepIndex + 1) % 64;
+        this.stepIndex = (this.stepIndex + 1) % 128;
       }
     };
 
     tick();
-    this.schedulerTimer = window.setInterval(tick, 90);
+    this.schedulerTimer = window.setInterval(tick, 70);
   }
 
   private stopLoop(): void {
@@ -290,6 +396,199 @@ class CafeMusicEngine {
     osc2.start(time);
     osc1.stop(time + duration + 0.04);
     osc2.stop(time + duration + 0.04);
+  }
+
+  private playBaglama(time: number, midi: number, duration: number, vol: number): void {
+    if (!this.ctx || !this.musicBus) return;
+    const freq = midiToFreq(midi);
+
+    // Double-course metallic-woody saz strings + bright tezene (pick) harmonic
+    const osc1 = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const pick = this.ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc2.type = 'triangle';
+    pick.type = 'sine';
+
+    osc1.frequency.setValueAtTime(freq, time);
+    osc2.frequency.setValueAtTime(freq * 1.004, time);
+    pick.frequency.setValueAtTime(freq * 2, time);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2900, time);
+    filter.frequency.exponentialRampToValueAtTime(520, time + Math.min(duration, 0.35));
+    filter.Q.value = 1.2;
+
+    const mainGain = this.ctx.createGain();
+    mainGain.gain.setValueAtTime(0.0001, time);
+    mainGain.gain.linearRampToValueAtTime(vol, time + 0.006);
+    mainGain.gain.exponentialRampToValueAtTime(0.0008, time + duration);
+
+    const pickGain = this.ctx.createGain();
+    pickGain.gain.setValueAtTime(vol * 0.42, time);
+    pickGain.gain.exponentialRampToValueAtTime(0.0005, time + 0.055);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(mainGain);
+    mainGain.connect(this.musicBus);
+
+    pick.connect(pickGain);
+    pickGain.connect(this.musicBus);
+
+    osc1.start(time);
+    osc2.start(time);
+    pick.start(time);
+    osc1.stop(time + duration + 0.03);
+    osc2.stop(time + duration + 0.03);
+    pick.stop(time + 0.07);
+  }
+
+  private playDavul(time: number, heavy: boolean, vol = 0.22): void {
+    if (!this.ctx || !this.musicBus) return;
+    if (heavy) {
+      // Tokmak: deep resonant Anatolian bass drum Düm + leather skin thump
+      const sub = this.ctx.createOscillator();
+      const subGain = this.ctx.createGain();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(120, time);
+      sub.frequency.exponentialRampToValueAtTime(44, time + 0.16);
+      subGain.gain.setValueAtTime(0.001, time);
+      subGain.gain.linearRampToValueAtTime(vol, time + 0.006);
+      subGain.gain.exponentialRampToValueAtTime(0.001, time + 0.26);
+      sub.connect(subGain);
+      subGain.connect(this.musicBus);
+      sub.start(time);
+      sub.stop(time + 0.28);
+
+      // Wooden shell resonance
+      const body = this.ctx.createOscillator();
+      const bodyGain = this.ctx.createGain();
+      body.type = 'triangle';
+      body.frequency.setValueAtTime(84, time);
+      body.frequency.exponentialRampToValueAtTime(52, time + 0.12);
+      bodyGain.gain.setValueAtTime(vol * 0.38, time);
+      bodyGain.gain.exponentialRampToValueAtTime(0.001, time + 0.15);
+      body.connect(bodyGain);
+      bodyGain.connect(this.musicBus);
+      body.start(time);
+      body.stop(time + 0.17);
+
+      this.playBrushHit(time, vol * 0.24, 0.045, 360);
+    } else {
+      // Çubuk: crisp thin-willow stick Tek / Ka
+      const stick = this.ctx.createOscillator();
+      const stickGain = this.ctx.createGain();
+      stick.type = 'triangle';
+      stick.frequency.setValueAtTime(510, time);
+      stick.frequency.exponentialRampToValueAtTime(205, time + 0.05);
+      stickGain.gain.setValueAtTime(vol * 0.5, time);
+      stickGain.gain.exponentialRampToValueAtTime(0.001, time + 0.068);
+      stick.connect(stickGain);
+      stickGain.connect(this.musicBus);
+      stick.start(time);
+      stick.stop(time + 0.08);
+
+      this.playBrushHit(time, vol * 0.3, 0.038, 2450);
+    }
+  }
+
+  private playTef(time: number, accent: boolean, vol = 0.065): void {
+    // Shimmering Turkish zilli tef / kaşık brass jingle
+    this.playBrushHit(time, accent ? vol : vol * 0.55, accent ? 0.075 : 0.04, 3150);
+    if (accent) {
+      this.playBrushHit(time + 0.015, vol * 0.45, 0.06, 2600);
+    }
+  }
+
+  private playZurna(
+    time: number,
+    midi: number,
+    duration: number,
+    vol = 0.085,
+    graceMidi?: number
+  ): void {
+    if (!this.ctx || !this.musicBus) return;
+    const freq = midiToFreq(midi);
+    const startFreq = graceMidi !== undefined ? midiToFreq(graceMidi) : freq * 0.965;
+    const glideDur = graceMidi !== undefined ? 0.028 : 0.018;
+
+    const osc1 = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const sub = this.ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc2.type = 'sawtooth';
+    sub.type = 'triangle';
+
+    // Turkish çarpma / slide into target pitch
+    osc1.frequency.setValueAtTime(startFreq, time);
+    osc1.frequency.exponentialRampToValueAtTime(freq, time + glideDur);
+    osc2.frequency.setValueAtTime(startFreq * 1.0035, time);
+    osc2.frequency.exponentialRampToValueAtTime(freq * 1.0035, time + glideDur);
+    sub.frequency.setValueAtTime(freq * 0.5, time);
+
+    // Expressive breath vibrato blooming on held notes
+    const lfo = this.ctx.createOscillator();
+    const lfoGain = this.ctx.createGain();
+    lfo.type = 'sine';
+    lfo.frequency.setValueAtTime(5.8, time);
+    lfoGain.gain.setValueAtTime(0, time);
+    lfoGain.gain.linearRampToValueAtTime(Math.min(7, freq * 0.013), time + 0.09);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc1.frequency);
+
+    const g1 = this.ctx.createGain();
+    const g2 = this.ctx.createGain();
+    const gSub = this.ctx.createGain();
+    g1.gain.value = 0.62;
+    g2.gain.value = 0.34;
+    gSub.gain.value = 0.15;
+
+    // Dual woodwind + double-reed formants for warm, authentic zurna timbre
+    const bodyFormant = this.ctx.createBiquadFilter();
+    bodyFormant.type = 'peaking';
+    bodyFormant.frequency.setValueAtTime(960, time);
+    bodyFormant.Q.value = 1.4;
+    bodyFormant.gain.value = 3.5;
+
+    const reedFormant = this.ctx.createBiquadFilter();
+    reedFormant.type = 'peaking';
+    reedFormant.frequency.setValueAtTime(1850, time);
+    reedFormant.Q.value = 1.8;
+    reedFormant.gain.value = 4.5;
+
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2450, time);
+    lp.frequency.exponentialRampToValueAtTime(1650, time + duration);
+    lp.Q.value = 0.8;
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, time);
+    env.gain.linearRampToValueAtTime(vol, time + 0.016);
+    env.gain.setValueAtTime(vol * 0.88, time + Math.max(0.025, duration * 0.74));
+    env.gain.exponentialRampToValueAtTime(0.0008, time + duration);
+
+    osc1.connect(g1);
+    osc2.connect(g2);
+    sub.connect(gSub);
+    g1.connect(bodyFormant);
+    g2.connect(bodyFormant);
+    gSub.connect(bodyFormant);
+    bodyFormant.connect(reedFormant);
+    reedFormant.connect(lp);
+    lp.connect(env);
+    env.connect(this.musicBus);
+
+    osc1.start(time);
+    osc2.start(time);
+    sub.start(time);
+    lfo.start(time);
+    osc1.stop(time + duration + 0.04);
+    osc2.stop(time + duration + 0.04);
+    sub.stop(time + duration + 0.04);
+    lfo.stop(time + duration + 0.04);
   }
 
   private playSoftKick(time: number, vol = 0.22): void {
@@ -469,6 +768,80 @@ class CafeMusicEngine {
       // Soft jazz ride brush
       if (beat === 0 || beat === 2 || beat === 3 || beat === 4 || beat === 6 || beat === 7) {
         this.playBrushHit(time, beat % 2 === 0 ? 0.038 : 0.024, 0.075, 4200);
+      }
+
+      return stepDur;
+    }
+
+    if (this.trackId === 'halay') {
+      // 118 BPM 16th-note Anatolian Halay (128 steps = 8 lively bars, A + B folk dance arrangement)
+      const stepDur = 60 / 118 / 4;
+      const s = step % 128;
+      const bar = Math.floor(s / 16); // 0..7
+      const beat = s % 16; // 0..15
+      const isClimax = bar >= 4;
+      const isTurnaround = bar === 3 || bar === 7;
+
+      // 1) Driving Anatolian Davul (Tokmak Düm + 16th-note Çubuk çiftleme)
+      if (isTurnaround && beat >= 12) {
+        // Festive turnaround davul roll: Düm - tek - Düm - Düm
+        if (beat === 12 || beat === 14 || beat === 15) {
+          this.playDavul(time, true, beat === 15 ? 0.25 : 0.2);
+        } else {
+          this.playDavul(time, false, 0.18);
+        }
+      } else {
+        if (beat === 0 || beat === 6 || beat === 8 || beat === 12) {
+          this.playDavul(time, true, beat === 0 || beat === 8 ? 0.24 : 0.18);
+        }
+        if (beat === 3 || beat === 4 || beat === 7 || beat === 10 || beat === 11 || beat === 14 || beat === 15) {
+          const strongStick = beat === 4 || beat === 14;
+          this.playDavul(time, false, strongStick ? 0.16 : 0.115);
+        }
+      }
+
+      // 2) Zilli Tef / Kaşık shimmer
+      if (beat === 4 || beat === 12) {
+        this.playTef(time, true, isClimax ? 0.075 : 0.058);
+      } else if (isClimax && (beat === 2 || beat === 6 || beat === 10 || beat === 14)) {
+        this.playTef(time, false, 0.048);
+      }
+
+      // 3) Folk Bass & Bağlama harmonic roots per half-bar
+      const barRoots: [number, number][] = [
+        [38, 38], // Bar 0: D2 -> D2
+        [36, 38], // Bar 1: C2 -> D2
+        [38, 41], // Bar 2: D2 -> F2
+        [36, 38], // Bar 3: C2 -> D2
+        [38, 38], // Bar 4: D2 -> D2
+        [36, 43], // Bar 5: C2 -> G2
+        [34, 36], // Bar 6: Bb1 -> C2
+        [33, 38], // Bar 7: A1 -> D2
+      ];
+      const bassRoot = beat < 8 ? barRoots[bar][0] : barRoots[bar][1];
+
+      if (beat === 0 || beat === 6 || beat === 8 || beat === 12) {
+        this.playWarmTone(time, bassRoot, stepDur * 2.4, 0.16, 'sine', 380);
+      }
+
+      // 4) Bağlama rhythmic dem (chord strum)
+      if (beat === 0 || beat === 4 || beat === 6 || beat === 8 || beat === 12 || beat === 14) {
+        const sazRoot = bassRoot + 12; // D3 / C3 / F3 / G3 / Bb2 / A2
+        const sazFifth = sazRoot + 7;
+        const accent = beat === 0 || beat === 8;
+        this.playBaglama(time, sazRoot, stepDur * (accent ? 2.4 : 1.5), accent ? 0.088 : 0.056);
+        this.playBaglama(time + 0.008, sazFifth, stepDur * (accent ? 2.1 : 1.3), accent ? 0.068 : 0.044);
+      }
+
+      // 5) Zurna lead + accented Bağlama melody doubling
+      const note = HALAY_MELODY[s];
+      if (note) {
+        const durSec = stepDur * note.dur * 0.96;
+        this.playZurna(time, note.midi, durSec, isClimax ? 0.086 : 0.078, note.grace);
+        // Double downbeats & energetic 16th runs with crisp bağlama pick
+        if (beat === 0 || beat === 4 || beat === 8 || beat === 12 || (bar === 7 && beat < 4)) {
+          this.playBaglama(time, note.midi, Math.max(stepDur * 1.4, durSec * 0.85), 0.064);
+        }
       }
 
       return stepDur;

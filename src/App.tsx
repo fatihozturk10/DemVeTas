@@ -37,12 +37,16 @@ export default function App() {
     createRoom,
     joinRoom,
     leaveRoom,
+    kickPlayer,
     sendMove,
     sendChat,
     sendDrink,
     sendEmote,
     setRoomMusic,
     tipDancer,
+    petCat,
+    toggleHalay,
+    leaveHalay,
     sitAtTable,
     leaveTable,
     spectateTable,
@@ -128,6 +132,7 @@ export default function App() {
         <>
           <CafeWorld
             roomCode={state.roomCode}
+            hostId={state.hostId}
             localPlayerId={state.playerId}
             players={state.players}
             tables={state.tables}
@@ -141,11 +146,18 @@ export default function App() {
             dancerTips={state.dancerTips}
             tipEvents={state.tipEvents}
             onTipDancer={tipDancer}
+            cat={state.cat}
+            catPetEvents={state.catPetEvents}
+            onPetCat={petCat}
+            halayIds={state.halayIds}
+            onToggleHalay={toggleHalay}
+            onLeaveHalay={leaveHalay}
             onMove={sendMove}
             onSitAtTable={sitAtTable}
             onSpectateTable={spectateTable}
             onOrderDrink={sendDrink}
             onSendChat={sendChat}
+            onKickPlayer={kickPlayer}
             onLeaveRoom={leaveRoom}
           />
 

@@ -3,10 +3,12 @@ import type {
   AvatarConfig,
   BattleshipOptions,
   BoardGameType,
+  CafeCatState,
   CafeEmoteId,
   CafePlayer,
   CafeTrackId,
   CardGameType,
+  CatPetEvent,
   ClientMessage,
   DancerTipEvent,
   DiceGameType,
@@ -38,12 +40,16 @@ const DEFAULT_ROOM_MUSIC: RoomMusicState = {
 export interface CafeSessionState {
   connected: boolean;
   roomCode: string | null;
+  hostId: string | null;
   playerId: string | null;
   players: Record<string, CafePlayer>;
   tables: Record<string, TableSession>;
   music: RoomMusicState;
   dancerTips: number;
   tipEvents: DancerTipEvent[];
+  cat: CafeCatState | null;
+  catPetEvents: CatPetEvent[];
+  halayIds: string[];
   recentEmotes: EmoteEvent[];
   error: string | null;
   toast: string | null;
@@ -62,12 +68,16 @@ export function useCafeSocket() {
   const [state, setState] = useState<CafeSessionState>({
     connected: false,
     roomCode: null,
+    hostId: null,
     playerId: null,
     players: {},
     tables: {},
     music: DEFAULT_ROOM_MUSIC,
     dancerTips: 0,
     tipEvents: [],
+    cat: null,
+    catPetEvents: [],
+    halayIds: [],
     recentEmotes: [],
     error: null,
     toast: null,
@@ -175,12 +185,16 @@ export function useCafeSocket() {
         setState((prev) => ({
           ...prev,
           roomCode: msg.snapshot.roomCode,
+          hostId: msg.snapshot.hostId ?? null,
           playerId: msg.playerId,
           players: playersMap,
           tables: msg.snapshot.tables,
           music: msg.snapshot.music ?? DEFAULT_ROOM_MUSIC,
           dancerTips: msg.snapshot.dancerTips ?? 0,
           tipEvents: [],
+          cat: msg.snapshot.cat ?? null,
+          catPetEvents: [],
+          halayIds: msg.snapshot.halayIds ?? [],
           recentEmotes: [],
           error: null,
         }));
@@ -189,14 +203,42 @@ export function useCafeSocket() {
         setState((prev) => ({
           ...prev,
           roomCode: null,
+          hostId: null,
           playerId: null,
           players: {},
           tables: {},
           music: DEFAULT_ROOM_MUSIC,
           dancerTips: 0,
           tipEvents: [],
+          cat: null,
+          catPetEvents: [],
+          halayIds: [],
           recentEmotes: [],
           error: msg.message,
+        }));
+      } else if (msg.type === 'room:host') {
+        setState((prev) => ({
+          ...prev,
+          hostId: msg.hostId,
+        }));
+      } else if (msg.type === 'room:kicked') {
+        pendingJoinRef.current = null;
+        setState((prev) => ({
+          ...prev,
+          roomCode: null,
+          hostId: null,
+          playerId: null,
+          players: {},
+          tables: {},
+          music: DEFAULT_ROOM_MUSIC,
+          dancerTips: 0,
+          tipEvents: [],
+          cat: null,
+          catPetEvents: [],
+          halayIds: [],
+          recentEmotes: [],
+          error: msg.reason,
+          toast: null,
         }));
       } else if (msg.type === 'player:joined') {
         setState((prev) => {
@@ -296,6 +338,30 @@ export function useCafeSocket() {
           dancerTips: msg.totalTips,
           tipEvents: [...prev.tipEvents.filter((t) => now - t.at < 4500), localTip].slice(-14),
         }));
+      } else if (msg.type === 'cat:updated') {
+        setState((prev) => ({
+          ...prev,
+          cat: msg.cat,
+        }));
+      } else if (msg.type === 'cat:petted') {
+        sound.playCatPurr();
+        const now = Date.now();
+        const localEvt: CatPetEvent = { ...msg.event, at: now };
+        setState((prev) => ({
+          ...prev,
+          cat: msg.cat,
+          catPetEvents: [...prev.catPetEvents.filter((e) => now - e.at < 3600), localEvt].slice(-8),
+        }));
+      } else if (msg.type === 'room:halay') {
+        setState((prev) => {
+          if (msg.halayIds.length > prev.halayIds.length) {
+            sound.playHalayJoin();
+          }
+          return {
+            ...prev,
+            halayIds: msg.halayIds,
+          };
+        });
       } else if (msg.type === 'toast') {
         showToast(msg.message);
       }
@@ -414,17 +480,28 @@ export function useCafeSocket() {
     setState((prev) => ({
       connected: prev.connected,
       roomCode: null,
+      hostId: null,
       playerId: null,
       players: {},
       tables: {},
       music: DEFAULT_ROOM_MUSIC,
       dancerTips: 0,
       tipEvents: [],
+      cat: null,
+      catPetEvents: [],
+      halayIds: [],
       recentEmotes: [],
       error: null,
       toast: null,
     }));
   }, []);
+
+  const kickPlayer = useCallback(
+    (targetPlayerId: string) => {
+      send({ type: 'room:kick', targetPlayerId });
+    },
+    [send]
+  );
 
   const sendMove = useCallback(
     (x: number, y: number, facing: number, moving: boolean) => {
@@ -466,6 +543,18 @@ export function useCafeSocket() {
 
   const tipDancer = useCallback(() => {
     send({ type: 'dancer:tip' });
+  }, [send]);
+
+  const petCat = useCallback(() => {
+    send({ type: 'cat:pet' });
+  }, [send]);
+
+  const toggleHalay = useCallback(() => {
+    send({ type: 'halay:toggle' });
+  }, [send]);
+
+  const leaveHalay = useCallback(() => {
+    send({ type: 'halay:leave' });
   }, [send]);
 
   const sitAtTable = useCallback(
@@ -550,12 +639,16 @@ export function useCafeSocket() {
     createRoom,
     joinRoom,
     leaveRoom,
+    kickPlayer,
     sendMove,
     sendChat,
     sendDrink,
     sendEmote,
     setRoomMusic,
     tipDancer,
+    petCat,
+    toggleHalay,
+    leaveHalay,
     sitAtTable,
     leaveTable,
     spectateTable,

@@ -205,6 +205,78 @@ class SoundEngine {
       osc.stop(t + c.dur + 0.02);
     }
   }
+
+  public playCatPurr(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Gentle sweet meow chirp (rising then falling sine)
+    const meow = ctx.createOscillator();
+    const meowGain = ctx.createGain();
+    meow.type = 'sine';
+    meow.frequency.setValueAtTime(580, now);
+    meow.frequency.exponentialRampToValueAtTime(840, now + 0.11);
+    meow.frequency.exponentialRampToValueAtTime(510, now + 0.28);
+    meowGain.gain.setValueAtTime(0.001, now);
+    meowGain.gain.linearRampToValueAtTime(0.06, now + 0.04);
+    meowGain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+    meow.connect(meowGain);
+    meowGain.connect(ctx.destination);
+    meow.start(now);
+    meow.stop(now + 0.32);
+
+    // Warm soft purring pulse right after
+    [0.14, 0.22, 0.3, 0.38].forEach((delay) => {
+      const t = now + delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(112, t);
+      osc.frequency.exponentialRampToValueAtTime(88, t + 0.065);
+      gain.gain.setValueAtTime(0.032, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.075);
+    });
+  }
+
+  public playHalayJoin(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Warm davul beat (low resonant thump)
+    const drum = ctx.createOscillator();
+    const drumGain = ctx.createGain();
+    drum.type = 'triangle';
+    drum.frequency.setValueAtTime(145, now);
+    drum.frequency.exponentialRampToValueAtTime(58, now + 0.16);
+    drumGain.gain.setValueAtTime(0.14, now);
+    drumGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    drum.connect(drumGain);
+    drumGain.connect(ctx.destination);
+    drum.start(now);
+    drum.stop(now + 0.2);
+
+    // Cheerful folk 3-note flourish
+    const notes = [440, 554.37, 659.25];
+    notes.forEach((freq, i) => {
+      const t = now + 0.05 + i * 0.07;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.065, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.2);
+    });
+  }
 }
 
 export const sound = new SoundEngine();

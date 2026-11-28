@@ -2,17 +2,23 @@ import { useEffect, useRef, useState } from 'react';
 import {
   Banknote,
   Check,
+  ChevronDown,
   Coffee,
   Copy,
+  Crown,
   Disc3,
   DoorOpen,
   Eye,
+  Heart,
   MessageSquare,
   Send,
   Smile,
+  Sparkles,
+  UserX,
   Users,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import {
   CAFE_OBSTACLES,
@@ -25,21 +31,24 @@ import {
   TEA_BAR_INTERACT_POINT,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  type CafeCatState,
   type CafeEmoteId,
   type CafePlayer,
   type CafeTrackId,
+  type CatPetEvent,
   type DancerTipEvent,
   type DrinkType,
   type RoomMusicState,
   type TableSession,
 } from '../shared/types';
-import { renderCafeWorld, type RenderPlayer } from '../game/cafeRenderer';
+import { renderCafeWorld, type RenderCat, type RenderPlayer } from '../game/cafeRenderer';
 import { sound } from '../game/sound';
 import { MusicPlayerPopover } from './MusicPlayerPopover';
 import { EmotePicker } from './EmotePicker';
 
 interface CafeWorldProps {
   roomCode: string;
+  hostId: string | null;
   localPlayerId: string;
   players: Record<string, CafePlayer>;
   tables: Record<string, TableSession>;
@@ -53,11 +62,18 @@ interface CafeWorldProps {
   dancerTips: number;
   tipEvents: DancerTipEvent[];
   onTipDancer: () => void;
+  cat: CafeCatState | null;
+  catPetEvents: CatPetEvent[];
+  onPetCat: () => void;
+  halayIds: string[];
+  onToggleHalay: () => void;
+  onLeaveHalay: () => void;
   onMove: (x: number, y: number, facing: number, moving: boolean) => void;
   onSitAtTable: (tableId: string) => void;
   onSpectateTable: (tableId: string) => void;
   onOrderDrink: (drink: DrinkType) => void;
   onSendChat: (text: string) => void;
+  onKickPlayer: (targetPlayerId: string) => void;
   onLeaveRoom: () => void;
 }
 
@@ -80,6 +96,7 @@ function collidesWithObstacles(x: number, y: number): boolean {
 
 export function CafeWorld({
   roomCode,
+  hostId,
   localPlayerId,
   players,
   tables,
@@ -93,11 +110,18 @@ export function CafeWorld({
   dancerTips,
   tipEvents,
   onTipDancer,
+  cat,
+  catPetEvents,
+  onPetCat,
+  halayIds,
+  onToggleHalay,
+  onLeaveHalay,
   onMove,
   onSitAtTable,
   onSpectateTable,
   onOrderDrink,
   onSendChat,
+  onKickPlayer,
   onLeaveRoom,
 }: CafeWorldProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -107,6 +131,12 @@ export function CafeWorld({
   const dancerTipsRef = useRef<number>(dancerTips);
   const tipEventsRef = useRef<DancerTipEvent[]>(tipEvents);
   const onTipDancerRef = useRef(onTipDancer);
+  const catRef = useRef<CafeCatState | null>(cat);
+  const catPetEventsRef = useRef<CatPetEvent[]>(catPetEvents);
+  const onPetCatRef = useRef(onPetCat);
+  const halayIdsRef = useRef<string[]>(halayIds);
+  const onToggleHalayRef = useRef(onToggleHalay);
+  const onLeaveHalayRef = useRef(onLeaveHalay);
   const onMoveRef = useRef(onMove);
   const onSitRef = useRef(onSitAtTable);
   const onSpectateRef = useRef(onSpectateTable);
@@ -118,6 +148,12 @@ export function CafeWorld({
   dancerTipsRef.current = dancerTips;
   tipEventsRef.current = tipEvents;
   onTipDancerRef.current = onTipDancer;
+  catRef.current = cat;
+  catPetEventsRef.current = catPetEvents;
+  onPetCatRef.current = onPetCat;
+  halayIdsRef.current = halayIds;
+  onToggleHalayRef.current = onToggleHalay;
+  onLeaveHalayRef.current = onLeaveHalay;
   onMoveRef.current = onMove;
   onSitRef.current = onSitAtTable;
   onSpectateRef.current = onSpectateTable;
@@ -146,6 +182,7 @@ export function CafeWorld({
     initialized: false,
   });
   const renderMapRef = useRef<Record<string, RenderPlayer>>({});
+  const renderCatRef = useRef<RenderCat | null>(null);
   const heldKeysRef = useRef<Set<string>>(new Set());
   const joyVecRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const walkGoalRef = useRef<{
@@ -155,6 +192,7 @@ export function CafeWorld({
     targetTableId?: string;
     openJukebox?: boolean;
     tipDancer?: boolean;
+    petCat?: boolean;
   } | null>(null);
   const cameraRef = useRef<{ x: number; y: number; zoom: number }>({
     x: 680,
@@ -180,19 +218,42 @@ export function CafeWorld({
     onTipDancerRef.current();
   };
 
+  // Face the cafe cat, sync position immediately, and pet
+  const triggerPetCat = () => {
+    const cx = renderCatRef.current?.renderX ?? catRef.current?.x;
+    const cy = renderCatRef.current?.renderY ?? catRef.current?.y;
+    if (cx === undefined || cy === undefined) return;
+    const faceAngle = Math.atan2(cy - localPosRef.current.y, cx - localPosRef.current.x);
+    localPosRef.current.facing = faceAngle;
+    onMoveRef.current(
+      Math.round(localPosRef.current.x * 10) / 10,
+      Math.round(localPosRef.current.y * 10) / 10,
+      Math.round(faceAngle * 100) / 100,
+      false
+    );
+    lastNetSentRef.current = performance.now();
+    onPetCatRef.current();
+  };
+
   // Proximity HUD state (only updated when proximity target actually changes)
   const [nearbyTableId, setNearbyTableId] = useState<string | null>(null);
   const [nearTeaBar, setNearTeaBar] = useState(false);
   const [nearJukebox, setNearJukebox] = useState(false);
   const [nearDancer, setNearDancer] = useState(false);
+  const [nearCat, setNearCat] = useState(false);
+  const [nearHalay, setNearHalay] = useState(false);
   const nearbyTableRef = useRef<string | null>(null);
   const nearTeaBarRef = useRef(false);
   const nearJukeboxRef = useRef(false);
   const nearDancerRef = useRef(false);
+  const nearCatRef = useRef(false);
+  const nearHalayRef = useRef(false);
 
   // HUD controls state
   const [copied, setCopied] = useState(false);
   const [muted, setMuted] = useState(sound.isMuted());
+  const [playersOpen, setPlayersOpen] = useState(false);
+  const [confirmKickId, setConfirmKickId] = useState<string | null>(null);
   const [musicOpen, setMusicOpen] = useState(false);
   const [emoteOpen, setEmoteOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
@@ -236,12 +297,24 @@ export function CafeWorld({
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
         heldKeysRef.current.add(key);
         walkGoalRef.current = null;
+      } else if (key === 'h') {
+        const me = playersRef.current[localPlayerId];
+        if (!me || me.seatedTableId || me.spectatingTableId) return;
+        e.preventDefault();
+        onToggleHalayRef.current();
+      } else if (key === 'escape') {
+        if (halayIdsRef.current.includes(localPlayerId)) {
+          onLeaveHalayRef.current();
+        }
       } else if (key === 'e' || key === ' ') {
         const me = playersRef.current[localPlayerId];
         if (!me || me.seatedTableId || me.spectatingTableId) return;
         if (nearbyTableRef.current) {
           e.preventDefault();
           interactWithTable(nearbyTableRef.current);
+        } else if (nearCatRef.current) {
+          e.preventDefault();
+          triggerPetCat();
         } else if (nearTeaBarRef.current) {
           e.preventDefault();
           onOrderDrink('tea');
@@ -253,6 +326,9 @@ export function CafeWorld({
           setMusicOpen((o) => !o);
           setChatOpen(false);
           setEmoteOpen(false);
+        } else if (nearHalayRef.current && !halayIdsRef.current.includes(localPlayerId)) {
+          e.preventDefault();
+          onToggleHalayRef.current();
         }
       }
     };
@@ -318,110 +394,144 @@ export function CafeWorld({
 
       // 1. Update local character movement if not seated or spectating
       let isMovingNow = false;
+      const localHalayIdx = halayIdsRef.current.indexOf(localPlayerId);
+      const isHalayFollower = localHalayIdx > 0;
+
       if (me && !me.seatedTableId && !me.spectatingTableId) {
-        let vx = 0;
-        let vy = 0;
-        const keys = heldKeysRef.current;
-        if (keys.has('w') || keys.has('arrowup')) vy -= 1;
-        if (keys.has('s') || keys.has('arrowdown')) vy += 1;
-        if (keys.has('a') || keys.has('arrowleft')) vx -= 1;
-        if (keys.has('d') || keys.has('arrowright')) vx += 1;
-
-        if (vx === 0 && vy === 0 && (joyVecRef.current.dx !== 0 || joyVecRef.current.dy !== 0)) {
-          vx = joyVecRef.current.dx;
-          vy = joyVecRef.current.dy;
+        if (isHalayFollower) {
+          // Smoothly glide hand-in-hand behind the Halaybaşı
           walkGoalRef.current = null;
-        }
+          const lerp = Math.min(1, dt * 11);
+          localPosRef.current.x += (me.x - localPosRef.current.x) * lerp;
+          localPosRef.current.y += (me.y - localPosRef.current.y) * lerp;
+          localPosRef.current.facing = me.facing;
+          isMovingNow = Boolean(me.moving);
+        } else {
+          let vx = 0;
+          let vy = 0;
+          const keys = heldKeysRef.current;
+          if (keys.has('w') || keys.has('arrowup')) vy -= 1;
+          if (keys.has('s') || keys.has('arrowdown')) vy += 1;
+          if (keys.has('a') || keys.has('arrowleft')) vx -= 1;
+          if (keys.has('d') || keys.has('arrowright')) vx += 1;
 
-        // Tap-to-walk steering
-        if (vx === 0 && vy === 0 && walkGoalRef.current) {
-          const dx = walkGoalRef.current.x - localPosRef.current.x;
-          const dy = walkGoalRef.current.y - localPosRef.current.y;
-          const dist = Math.hypot(dx, dy);
-          if (dist < 14) {
-            const targetTable = walkGoalRef.current.targetTableId;
-            const shouldOpenJukebox = walkGoalRef.current.openJukebox;
-            const shouldTipDancer = walkGoalRef.current.tipDancer;
+          if (vx === 0 && vy === 0 && (joyVecRef.current.dx !== 0 || joyVecRef.current.dy !== 0)) {
+            vx = joyVecRef.current.dx;
+            vy = joyVecRef.current.dy;
             walkGoalRef.current = null;
-            if (targetTable) {
-              interactWithTable(targetTable);
-            } else if (shouldTipDancer) {
-              triggerTipDancer();
-            } else if (shouldOpenJukebox) {
-              setMusicOpen(true);
-              setChatOpen(false);
-              setEmoteOpen(false);
+          }
+
+          // Tap-to-walk steering
+          if (vx === 0 && vy === 0 && walkGoalRef.current) {
+            if (walkGoalRef.current.petCat && renderCatRef.current) {
+              // Track moving cat dynamically until close enough to pet
+              walkGoalRef.current.x = renderCatRef.current.renderX;
+              walkGoalRef.current.y = renderCatRef.current.renderY + 26;
             }
-          } else {
-            vx = dx / dist;
-            vy = dy / dist;
+            const dx = walkGoalRef.current.x - localPosRef.current.x;
+            const dy = walkGoalRef.current.y - localPosRef.current.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 14) {
+              const targetTable = walkGoalRef.current.targetTableId;
+              const shouldOpenJukebox = walkGoalRef.current.openJukebox;
+              const shouldTipDancer = walkGoalRef.current.tipDancer;
+              const shouldPetCat = walkGoalRef.current.petCat;
+              walkGoalRef.current = null;
+              if (targetTable) {
+                interactWithTable(targetTable);
+              } else if (shouldPetCat) {
+                triggerPetCat();
+              } else if (shouldTipDancer) {
+                triggerTipDancer();
+              } else if (shouldOpenJukebox) {
+                setMusicOpen(true);
+                setChatOpen(false);
+                setEmoteOpen(false);
+              }
+            } else {
+              vx = dx / dist;
+              vy = dy / dist;
+            }
           }
-        }
 
-        const mag = Math.hypot(vx, vy);
-        if (mag > 0.05) {
-          isMovingNow = true;
-          const nx = vx / Math.max(1, mag);
-          const ny = vy / Math.max(1, mag);
-          const stepX = nx * MOVE_SPEED * dt;
-          const stepY = ny * MOVE_SPEED * dt;
+          const activeSpeed = localHalayIdx === 0 ? 152 : MOVE_SPEED;
+          const mag = Math.hypot(vx, vy);
+          if (mag > 0.05) {
+            isMovingNow = true;
+            const nx = vx / Math.max(1, mag);
+            const ny = vy / Math.max(1, mag);
+            const stepX = nx * activeSpeed * dt;
+            const stepY = ny * activeSpeed * dt;
 
-          // Axis-separated sliding collision
-          const nextX = localPosRef.current.x + stepX;
-          if (!collidesWithObstacles(nextX, localPosRef.current.y)) {
-            localPosRef.current.x = nextX;
-          }
-          const nextY = localPosRef.current.y + stepY;
-          if (!collidesWithObstacles(localPosRef.current.x, nextY)) {
-            localPosRef.current.y = nextY;
-          }
+            // Axis-separated sliding collision
+            const nextX = localPosRef.current.x + stepX;
+            if (!collidesWithObstacles(nextX, localPosRef.current.y)) {
+              localPosRef.current.x = nextX;
+            }
+            const nextY = localPosRef.current.y + stepY;
+            if (!collidesWithObstacles(localPosRef.current.x, nextY)) {
+              localPosRef.current.y = nextY;
+            }
 
-          localPosRef.current.facing = Math.atan2(ny, nx);
+            localPosRef.current.facing = Math.atan2(ny, nx);
 
-          // If heading to sit at a table and now close enough, sit automatically!
-          if (walkGoalRef.current?.targetTableId) {
-            const tDef = CAFE_TABLES.find((t) => t.id === walkGoalRef.current?.targetTableId);
-            if (tDef) {
-              const distToTable = Math.hypot(
-                localPosRef.current.x - tDef.x,
-                localPosRef.current.y - tDef.y
+            // If heading to sit at a table and now close enough, sit automatically!
+            if (walkGoalRef.current?.targetTableId) {
+              const tDef = CAFE_TABLES.find((t) => t.id === walkGoalRef.current?.targetTableId);
+              if (tDef) {
+                const distToTable = Math.hypot(
+                  localPosRef.current.x - tDef.x,
+                  localPosRef.current.y - tDef.y
+                );
+                if (distToTable < Math.max(tDef.width, tDef.height) * 0.65 + 52) {
+                  const tid = tDef.id;
+                  walkGoalRef.current = null;
+                  interactWithTable(tid);
+                }
+              }
+            } else if (walkGoalRef.current?.tipDancer) {
+              const distToDancer = Math.hypot(
+                localPosRef.current.x - DANCER_POS.x,
+                localPosRef.current.y - DANCER_POS.y
               );
-              if (distToTable < Math.max(tDef.width, tDef.height) * 0.65 + 52) {
-                const tid = tDef.id;
+              if (distToDancer < 76) {
                 walkGoalRef.current = null;
-                interactWithTable(tid);
+                triggerTipDancer();
+              }
+            } else if (walkGoalRef.current?.petCat && renderCatRef.current) {
+              const distToCat = Math.hypot(
+                localPosRef.current.x - renderCatRef.current.renderX,
+                localPosRef.current.y - renderCatRef.current.renderY
+              );
+              if (distToCat < 64) {
+                walkGoalRef.current = null;
+                triggerPetCat();
               }
             }
-          } else if (walkGoalRef.current?.tipDancer) {
-            const distToDancer = Math.hypot(
-              localPosRef.current.x - DANCER_POS.x,
-              localPosRef.current.y - DANCER_POS.y
-            );
-            if (distToDancer < 76) {
-              walkGoalRef.current = null;
-              triggerTipDancer();
+          }
+
+          // Throttled network emit (~18Hz while moving or on stop)
+          if (now - lastNetSentRef.current > 55) {
+            const prevRender = renderMapRef.current[localPlayerId];
+            const movedDist = prevRender
+              ? Math.hypot(
+                  localPosRef.current.x - prevRender.x,
+                  localPosRef.current.y - prevRender.y
+                )
+              : 1;
+            if (isMovingNow || movedDist > 0.5 || prevRender?.moving) {
+              onMoveRef.current(
+                Math.round(localPosRef.current.x * 10) / 10,
+                Math.round(localPosRef.current.y * 10) / 10,
+                Math.round(localPosRef.current.facing * 100) / 100,
+                isMovingNow
+              );
+              lastNetSentRef.current = now;
             }
           }
         }
 
-        // Throttled network emit (~18Hz while moving or on stop)
-        if (now - lastNetSentRef.current > 55) {
-          const prevRender = renderMapRef.current[localPlayerId];
-          const movedDist = prevRender
-            ? Math.hypot(localPosRef.current.x - prevRender.x, localPosRef.current.y - prevRender.y)
-            : 1;
-          if (isMovingNow || movedDist > 0.5 || prevRender?.moving) {
-            onMoveRef.current(
-              Math.round(localPosRef.current.x * 10) / 10,
-              Math.round(localPosRef.current.y * 10) / 10,
-              Math.round(localPosRef.current.facing * 100) / 100,
-              isMovingNow
-            );
-            lastNetSentRef.current = now;
-          }
-        }
-
-        // 2. Proximity check for Tables & Tea Bar
+        // 2. Proximity check for Tables, Tea Bar, Jukebox, Belly Dancer, Cat & Halay
         let closestTable: string | null = null;
         let closestDist = Infinity;
         for (const t of CAFE_TABLES) {
@@ -466,6 +576,57 @@ export function CafeWorld({
           nearDancerRef.current = isNearDancer;
           setNearDancer(isNearDancer);
         }
+
+        const catX = renderCatRef.current?.renderX ?? catRef.current?.x;
+        const catY = renderCatRef.current?.renderY ?? catRef.current?.y;
+        const isNearCatNow =
+          catX !== undefined && catY !== undefined
+            ? Math.hypot(localPosRef.current.x - catX, localPosRef.current.y - catY) < 88
+            : false;
+        if (isNearCatNow !== nearCatRef.current) {
+          nearCatRef.current = isNearCatNow;
+          setNearCat(isNearCatNow);
+        }
+
+        let isNearHalayNow = false;
+        if (localHalayIdx === -1 && halayIdsRef.current.length > 0) {
+          for (const hid of halayIdsRef.current) {
+            const hp = currentPlayers[hid];
+            if (!hp || hp.seatedTableId) continue;
+            if (Math.hypot(localPosRef.current.x - hp.x, localPosRef.current.y - hp.y) < 120) {
+              isNearHalayNow = true;
+              break;
+            }
+          }
+        }
+        if (isNearHalayNow !== nearHalayRef.current) {
+          nearHalayRef.current = isNearHalayNow;
+          setNearHalay(isNearHalayNow);
+        }
+      }
+
+      // 2b. Smoothly interpolate Cafe Cat position between server ticks
+      const serverCat = catRef.current;
+      if (serverCat) {
+        if (!renderCatRef.current) {
+          renderCatRef.current = {
+            ...serverCat,
+            renderX: serverCat.x,
+            renderY: serverCat.y,
+            renderFacing: serverCat.facing,
+            walkCycle: 0,
+          };
+        } else {
+          const rc = renderCatRef.current;
+          Object.assign(rc, serverCat);
+          const lerp = Math.min(1, dt * 8);
+          rc.renderX += (serverCat.x - rc.renderX) * lerp;
+          rc.renderY += (serverCat.y - rc.renderY) * lerp;
+          rc.renderFacing = serverCat.facing;
+          if (serverCat.mode === 'walking') rc.walkCycle += dt;
+        }
+      } else {
+        renderCatRef.current = null;
       }
 
       // 3. Reconcile & smoothly interpolate all players for rendering
@@ -546,9 +707,13 @@ export function CafeWorld({
         nearTeaBar: nearTeaBarRef.current,
         nearJukebox: nearJukeboxRef.current,
         nearDancer: nearDancerRef.current,
+        nearCat: nearCatRef.current,
         musicPlaying: musicRef.current.playing,
         dancerTips: dancerTipsRef.current,
         tipEvents: tipEventsRef.current,
+        cat: renderCatRef.current,
+        catPetEvents: catPetEventsRef.current,
+        halayIds: halayIdsRef.current,
         walkTarget: walkGoalRef.current,
       });
       ctx.restore();
@@ -565,6 +730,10 @@ export function CafeWorld({
 
   // Tap-to-walk or tap-on-table handler on canvas
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (playersOpen) {
+      setPlayersOpen(false);
+      setConfirmKickId(null);
+    }
     if (isSeated) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -619,6 +788,34 @@ export function CafeWorld({
         };
       }
       return;
+    }
+
+    // Check if user tapped on the Cafe Cat (Tarçın)
+    const rc = renderCatRef.current;
+    if (rc && Math.hypot(wx - rc.renderX, wy - rc.renderY) <= 30) {
+      const dist = Math.hypot(localPosRef.current.x - rc.renderX, localPosRef.current.y - rc.renderY);
+      if (dist < 88) {
+        triggerPetCat();
+      } else {
+        walkGoalRef.current = {
+          x: rc.renderX,
+          y: rc.renderY + 26,
+          at: Date.now(),
+          petCat: true,
+        };
+      }
+      return;
+    }
+
+    // Check if user tapped on a Halay dancer to join hands
+    if (!halayIdsRef.current.includes(localPlayerId) && halayIdsRef.current.length > 0) {
+      for (const hid of halayIdsRef.current) {
+        const hp = renderMapRef.current[hid];
+        if (hp && Math.hypot(wx - hp.renderX, wy - hp.renderY) <= 28) {
+          onToggleHalayRef.current();
+          return;
+        }
+      }
     }
 
     // Check if user tapped on the Belly Dancer (Dansöz)
@@ -745,7 +942,30 @@ export function CafeWorld({
   const nearbyTableDef = nearbyTableId
     ? CAFE_TABLES.find((t) => t.id === nearbyTableId)
     : null;
-  const playerCount = Object.keys(players).length;
+  const playerList = Object.values(players).sort((a, b) => {
+    if (a.id === hostId && b.id !== hostId) return -1;
+    if (b.id === hostId && a.id !== hostId) return 1;
+    if (a.id === localPlayerId && b.id !== localPlayerId) return -1;
+    if (b.id === localPlayerId && a.id !== localPlayerId) return 1;
+    return a.name.localeCompare(b.name, 'tr');
+  });
+  const playerCount = playerList.length;
+  const isLocalHost = Boolean(hostId && hostId === localPlayerId);
+
+  const getPlayerStatusLabel = (p: CafePlayer): string => {
+    if (p.seatedTableId) {
+      const t = CAFE_TABLES.find((tbl) => tbl.id === p.seatedTableId);
+      return t ? `${t.name}nda` : 'Masada';
+    }
+    if (p.spectatingTableId) {
+      const t = CAFE_TABLES.find((tbl) => tbl.id === p.spectatingTableId);
+      return t ? `İzliyor · ${t.name}` : 'Masa izliyor';
+    }
+    if (halayIds.includes(p.id)) {
+      return halayIds[0] === p.id ? 'Halaybaşı' : 'Halayda';
+    }
+    return 'Kafede dolaşıyor';
+  };
 
   return (
     <div className="relative w-full h-full overflow-hidden bg-[#140e0a]">
@@ -761,7 +981,7 @@ export function CafeWorld({
         {/* Top Row: Room Code + Sound/Exit */}
         <div className="flex items-start justify-between gap-2">
           {/* Room Code & Presence Cluster */}
-          <div className="pointer-events-auto flex items-center gap-2.5 px-3.5 py-2 mland:px-2.5 mland:py-1.5 rounded-xl bg-[#1d120c]/95 border border-amber-300/20 shadow-lg">
+          <div className="pointer-events-auto relative flex items-center gap-2.5 px-3.5 py-2 mland:px-2.5 mland:py-1.5 rounded-xl bg-[#1d120c]/95 border border-amber-300/20 shadow-lg">
             <div className="flex flex-col">
               <span className="text-[10px] text-amber-200/60 leading-none">Özel Oda Kodu</span>
               <span className="font-mono-num text-sm sm:text-base font-bold tracking-[0.16em] text-amber-300 mt-0.5">
@@ -781,9 +1001,155 @@ export function CafeWorld({
               )}
               <span className="hidden sm:inline">{copied ? 'Kopyalandı' : 'Kopyala'}</span>
             </button>
-            <div className="pl-2 border-l border-amber-200/12 flex items-center gap-1.5 text-xs font-mono-num text-amber-100/85">
-              <Users className="w-3.5 h-3.5 text-amber-400" />
-              <span>{playerCount}</span>
+            <div className="pl-2 border-l border-amber-200/12 flex items-center text-xs font-mono-num text-amber-100/85">
+              <button
+                type="button"
+                onClick={() => {
+                  setPlayersOpen((o) => !o);
+                  setConfirmKickId(null);
+                  setMusicOpen(false);
+                  setChatOpen(false);
+                  setEmoteOpen(false);
+                }}
+                aria-expanded={playersOpen}
+                aria-label="Odadaki oyuncuları göster"
+                className={`flex items-center gap-1.5 px-2 py-1.5 rounded-lg transition-colors ${
+                  playersOpen
+                    ? 'bg-amber-600/25 text-amber-200 border border-amber-400/45'
+                    : 'hover:bg-[#301e13] text-amber-100/90 border border-transparent'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5 text-amber-400" />
+                <span>{playerCount}</span>
+                <ChevronDown
+                  className={`w-3.5 h-3.5 text-amber-300/70 transition-transform ${
+                    playersOpen ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              {playersOpen && (
+                <div className="absolute left-0 top-full mt-2 z-30 w-72 sm:w-80 max-w-[calc(100vw-1.5rem)] rounded-xl bg-[#1c120c]/98 border border-amber-300/25 shadow-2xl overflow-hidden font-sans">
+                  <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-amber-200/12 bg-[#251710]">
+                    <div className="flex items-center gap-2">
+                      <Users className="w-4 h-4 text-amber-400" />
+                      <span className="text-xs font-bold text-amber-100">
+                        Odadaki Oyuncular
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono-num text-[11px] text-amber-200/70">
+                        {playerCount}/12
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPlayersOpen(false);
+                          setConfirmKickId(null);
+                        }}
+                        aria-label="Paneli kapat"
+                        className="p-1 rounded-md text-amber-200/60 hover:text-amber-100 hover:bg-[#352116] transition-colors"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="max-h-72 overflow-y-auto divide-y divide-amber-200/8">
+                    {playerList.map((p) => {
+                      const isRowHost = p.id === hostId;
+                      const isMe = p.id === localPlayerId;
+                      const canKick = isLocalHost && !isMe;
+                      const isConfirming = confirmKickId === p.id;
+                      const initial = (p.name.trim()[0] || '?').toUpperCase();
+
+                      return (
+                        <div
+                          key={p.id}
+                          className="flex items-center justify-between gap-2 px-3.5 py-2.5 hover:bg-[#271810]/70 transition-colors"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span
+                              style={{ backgroundColor: p.avatar.jacketColor }}
+                              className="w-7 h-7 rounded-lg border border-amber-100/25 flex items-center justify-center text-xs font-bold text-[#fff8f0] shrink-0 shadow-inner"
+                            >
+                              {initial}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-xs font-semibold text-amber-50 truncate">
+                                  {p.name}
+                                </span>
+                                {isMe && (
+                                  <span className="text-[10px] font-medium text-amber-300/75 shrink-0">
+                                    (Sen)
+                                  </span>
+                                )}
+                                {isRowHost && (
+                                  <span
+                                    title="Oda Kurucusu"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-500/20 border border-amber-400/35 text-[10px] font-semibold text-amber-300 shrink-0"
+                                  >
+                                    <Crown className="w-2.5 h-2.5" />
+                                    Kurucu
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-amber-200/55 truncate">
+                                {getPlayerStatusLabel(p)}
+                              </div>
+                            </div>
+                          </div>
+
+                          {canKick && (
+                            <div className="flex items-center gap-1 shrink-0">
+                              {isConfirming ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      onKickPlayer(p.id);
+                                      setConfirmKickId(null);
+                                    }}
+                                    className="px-2 py-1 rounded-md bg-red-600 hover:bg-red-500 text-[11px] font-bold text-white transition-colors"
+                                  >
+                                    At
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setConfirmKickId(null)}
+                                    aria-label="İptal"
+                                    className="p-1 rounded-md bg-[#301e13] hover:bg-[#442a1b] text-amber-200/80 transition-colors"
+                                  >
+                                    <X className="w-3 h-3" />
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setConfirmKickId(p.id)}
+                                  title={`${p.name} oyuncusunu odadan at`}
+                                  className="flex items-center gap-1 px-2 py-1 rounded-md bg-red-950/60 hover:bg-red-900/80 border border-red-400/25 text-[11px] font-semibold text-red-200 transition-colors"
+                                >
+                                  <UserX className="w-3 h-3" />
+                                  <span>At</span>
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {isLocalHost && (
+                    <div className="px-3.5 py-2 border-t border-amber-200/10 bg-[#170e09] text-[10px] text-amber-200/55 flex items-center gap-1.5">
+                      <Crown className="w-3 h-3 text-amber-400 shrink-0" />
+                      <span>Oda kurucusu olarak diğer oyuncuları odadan çıkarabilirsin.</span>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -793,6 +1159,8 @@ export function CafeWorld({
               type="button"
               onClick={() => {
                 setMusicOpen((o) => !o);
+                setPlayersOpen(false);
+                setConfirmKickId(null);
                 setChatOpen(false);
                 setEmoteOpen(false);
               }}
@@ -869,7 +1237,7 @@ export function CafeWorld({
             </div>
 
             {/* Right Action Cluster: Proximity CTA + Quick Chat */}
-            <div className="pointer-events-auto flex flex-col items-end gap-2 max-w-[260px] sm:max-w-xs">
+            <div className="pointer-events-auto flex flex-col items-end gap-2 max-w-[330px] sm:max-w-md">
               {/* Contextual Proximity CTA */}
               {nearbyTableDef && (() => {
                 const nearSession = tables[nearbyTableDef.id];
@@ -931,8 +1299,28 @@ export function CafeWorld({
                 </div>
               )}
 
-              {!nearbyTableDef && !nearTeaBar && (nearDancer || nearJukebox) && (
-                <div className="flex items-center gap-2">
+              {!nearbyTableDef && !nearTeaBar && (nearCat || nearDancer || nearJukebox || (nearHalay && !halayIds.includes(localPlayerId))) && (
+                <div className="flex flex-wrap justify-end items-center gap-2">
+                  {nearCat && (
+                    <button
+                      type="button"
+                      onClick={triggerPetCat}
+                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-[#fff8f5] font-bold text-xs sm:text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap"
+                    >
+                      <Heart className="w-4 h-4 fill-current" />
+                      Kediyi Sev
+                    </button>
+                  )}
+                  {nearHalay && !halayIds.includes(localPlayerId) && (
+                    <button
+                      type="button"
+                      onClick={onToggleHalay}
+                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180f0a] font-bold text-xs sm:text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap"
+                    >
+                      <Sparkles className="w-4 h-4" />
+                      Halaya Katıl
+                    </button>
+                  )}
                   {nearJukebox && (
                     <button
                       type="button"
@@ -942,13 +1330,13 @@ export function CafeWorld({
                         setEmoteOpen(false);
                       }}
                       className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap ${
-                        nearDancer
+                        nearDancer || nearCat
                           ? 'bg-[#2f1d13] hover:bg-[#42291b] border border-amber-300/25 text-amber-100'
                           : 'bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-bold'
                       }`}
                     >
                       <Disc3 className="w-4 h-4" />
-                      {nearDancer ? 'Pikap' : 'Kafe Pikabını Aç'}
+                      {nearDancer || nearCat ? 'Pikap' : 'Kafe Pikabını Aç'}
                     </button>
                   )}
                   {nearDancer && (
@@ -1012,8 +1400,32 @@ export function CafeWorld({
                 </div>
               )}
 
-              {/* Bottom Action Triggers: Emote + Quick Chat */}
-              <div className="flex items-center gap-2">
+              {/* Bottom Action Triggers: Halay + Emote + Quick Chat */}
+              <div className="flex flex-wrap justify-end items-center gap-2">
+                {(() => {
+                  const inHalay = halayIds.includes(localPlayerId);
+                  return (
+                    <button
+                      type="button"
+                      onClick={onToggleHalay}
+                      aria-label={inHalay ? 'Halaydan çık' : 'Halay çek'}
+                      className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold shadow-lg whitespace-nowrap transition-colors ${
+                        inHalay
+                          ? 'bg-rose-600 hover:bg-rose-500 border-amber-300/60 text-white'
+                          : halayIds.length > 0
+                          ? 'bg-amber-600/30 hover:bg-amber-600/45 border-amber-400/55 text-amber-100'
+                          : 'bg-[#1d120c]/95 hover:bg-[#2d1c12] border-amber-300/20 text-amber-100'
+                      }`}
+                    >
+                      <Sparkles className={`w-4 h-4 ${inHalay ? 'text-amber-200' : 'text-amber-400'}`} />
+                      {inHalay
+                        ? 'Halaydan Çık'
+                        : halayIds.length > 0
+                        ? `Halaya Katıl (${halayIds.length})`
+                        : 'Halay'}
+                    </button>
+                  );
+                })()}
                 <button
                   type="button"
                   onClick={() => {
