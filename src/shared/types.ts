@@ -349,6 +349,18 @@ export interface RoomSnapshot {
   players: CafePlayer[];
   tables: Record<string, TableSession>;
   music?: RoomMusicState;
+  dancerTips?: number;
+}
+
+export interface DancerTipEvent {
+  id: string;
+  playerId: string;
+  playerName: string;
+  fromX: number;
+  fromY: number;
+  at: number;
+  amount: number;
+  phrase: string;
 }
 
 // Logical cafe world dimensions
@@ -379,6 +391,24 @@ export const JUKEBOX_INTERACT_POINT = {
   x: 822,
   y: 162,
   radius: 92,
+};
+
+export const DANCER_POS = {
+  x: 822,
+  y: 204,
+};
+
+export const DANCER_RECT: ObstacleRect = {
+  x: 808,
+  y: 192,
+  w: 28,
+  h: 24,
+};
+
+export const DANCER_INTERACT_POINT = {
+  x: 822,
+  y: 204,
+  radius: 112,
 };
 
 export const CAFE_TABLES: CafeTableDef[] = [
@@ -537,6 +567,8 @@ export const CAFE_OBSTACLES: ObstacleRect[] = [
   { x: 520, y: 86, w: 220, h: 42 },
   // Vintage vinyl turntable & speaker stand
   JUKEBOX_RECT,
+  // Belly dancer performance spot in front of jukebox
+  DANCER_RECT,
   // Potted plants
   { x: 46, y: 102, w: 48, h: 48 },
   { x: 1264, y: 102, w: 48, h: 48 },
@@ -631,6 +663,9 @@ export type ClientMessage =
       type: 'room:music';
       playing?: boolean;
       trackId?: CafeTrackId;
+    }
+  | {
+      type: 'dancer:tip';
     }
   | {
       type: 'table:sit';
@@ -731,6 +766,11 @@ export type ServerMessage =
       playerId: string;
       emoteId: CafeEmoteId;
       at: number;
+    }
+  | {
+      type: 'dancer:tipped';
+      tip: DancerTipEvent;
+      totalTips: number;
     }
   | {
       type: 'toast';

@@ -8,6 +8,7 @@ import type {
   CafeTrackId,
   CardGameType,
   ClientMessage,
+  DancerTipEvent,
   DiceGameType,
   DostKazigiOptions,
   DrawingGameType,
@@ -41,6 +42,8 @@ export interface CafeSessionState {
   players: Record<string, CafePlayer>;
   tables: Record<string, TableSession>;
   music: RoomMusicState;
+  dancerTips: number;
+  tipEvents: DancerTipEvent[];
   recentEmotes: EmoteEvent[];
   error: string | null;
   toast: string | null;
@@ -63,6 +66,8 @@ export function useCafeSocket() {
     players: {},
     tables: {},
     music: DEFAULT_ROOM_MUSIC,
+    dancerTips: 0,
+    tipEvents: [],
     recentEmotes: [],
     error: null,
     toast: null,
@@ -174,6 +179,8 @@ export function useCafeSocket() {
           players: playersMap,
           tables: msg.snapshot.tables,
           music: msg.snapshot.music ?? DEFAULT_ROOM_MUSIC,
+          dancerTips: msg.snapshot.dancerTips ?? 0,
+          tipEvents: [],
           recentEmotes: [],
           error: null,
         }));
@@ -186,6 +193,8 @@ export function useCafeSocket() {
           players: {},
           tables: {},
           music: DEFAULT_ROOM_MUSIC,
+          dancerTips: 0,
+          tipEvents: [],
           recentEmotes: [],
           error: msg.message,
         }));
@@ -276,6 +285,16 @@ export function useCafeSocket() {
         setState((prev) => ({
           ...prev,
           music: msg.music,
+        }));
+      } else if (msg.type === 'dancer:tipped') {
+        sound.playMoneyThrow();
+        const now = Date.now();
+        // Stamp with local client clock so animations stay smooth even if clocks drift slightly
+        const localTip: DancerTipEvent = { ...msg.tip, at: now };
+        setState((prev) => ({
+          ...prev,
+          dancerTips: msg.totalTips,
+          tipEvents: [...prev.tipEvents.filter((t) => now - t.at < 4500), localTip].slice(-14),
         }));
       } else if (msg.type === 'toast') {
         showToast(msg.message);
@@ -399,6 +418,8 @@ export function useCafeSocket() {
       players: {},
       tables: {},
       music: DEFAULT_ROOM_MUSIC,
+      dancerTips: 0,
+      tipEvents: [],
       recentEmotes: [],
       error: null,
       toast: null,
@@ -442,6 +463,10 @@ export function useCafeSocket() {
     },
     [send]
   );
+
+  const tipDancer = useCallback(() => {
+    send({ type: 'dancer:tip' });
+  }, [send]);
 
   const sitAtTable = useCallback(
     (tableId: string, seatIndex?: number) => {
@@ -530,6 +555,7 @@ export function useCafeSocket() {
     sendDrink,
     sendEmote,
     setRoomMusic,
+    tipDancer,
     sitAtTable,
     leaveTable,
     spectateTable,

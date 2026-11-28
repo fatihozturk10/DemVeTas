@@ -1,6 +1,7 @@
 import {
   CAFE_EMOTES,
   CAFE_TABLES,
+  DANCER_POS,
   JUKEBOX_INTERACT_POINT,
   JUKEBOX_RECT,
   TEA_BAR_INTERACT_POINT,
@@ -9,6 +10,7 @@ import {
   WORLD_WIDTH,
   type CafePlayer,
   type CafeTableDef,
+  type DancerTipEvent,
   type TableSession,
 } from '../shared/types';
 
@@ -33,7 +35,10 @@ export interface CafeRenderInput {
   nearbyTableId: string | null;
   nearTeaBar: boolean;
   nearJukebox?: boolean;
+  nearDancer?: boolean;
   musicPlaying?: boolean;
+  dancerTips?: number;
+  tipEvents?: DancerTipEvent[];
   walkTarget: { x: number; y: number; at: number } | null;
 }
 
@@ -1287,6 +1292,652 @@ function drawPlayer(
   ctx.restore();
 }
 
+function hashSeed(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function seededRand(seed: number, idx: number): number {
+  let x = (seed ^ Math.imul(idx + 1, 2654435761)) >>> 0;
+  x ^= x << 13;
+  x ^= x >>> 17;
+  x ^= x << 5;
+  return (x >>> 0) / 4294967296;
+}
+
+function drawSparkleStar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  color: string,
+  alpha: number
+) {
+  ctx.save();
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.translate(x, y);
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    ctx.lineTo(Math.cos(a + Math.PI / 4) * (r * 0.3), Math.sin(a + Math.PI / 4) * (r * 0.3));
+  }
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawDancerStageRug(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  nowMs: number,
+  musicPlaying: boolean,
+  nearDancer: boolean,
+  latestTip: DancerTipEvent | null
+) {
+  const cx = DANCER_POS.x;
+  const cy = DANCER_POS.y + 9;
+  const rx = 48;
+  const ry = 32;
+
+  ctx.save();
+
+  // Golden tassel fringe around the oval performance rug
+  ctx.strokeStyle = 'rgba(232, 187, 94, 0.72)';
+  ctx.lineWidth = 1.6;
+  const tasselCount = 28;
+  for (let i = 0; i < tasselCount; i++) {
+    const a = (i / tasselCount) * Math.PI * 2;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry);
+    ctx.lineTo(cx + Math.cos(a) * (rx + 5), cy + Math.sin(a) * (ry + 3.5));
+    ctx.stroke();
+  }
+
+  // Deep crimson velvet stage rug base
+  const rugGrad = ctx.createRadialGradient(cx, cy - 3, 6, cx, cy, rx);
+  rugGrad.addColorStop(0, '#9f1239');
+  rugGrad.addColorStop(0.62, '#6b1426');
+  rugGrad.addColorStop(1, '#440c18');
+  ctx.fillStyle = rugGrad;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Double gold embroidered border
+  ctx.strokeStyle = '#e5b04d';
+  ctx.lineWidth = 2.2;
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(248, 214, 134, 0.45)';
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, rx - 7, ry - 5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Ornate 8-point Anatolian star medallion in center
+  ctx.fillStyle = 'rgba(244, 193, 98, 0.25)';
+  ctx.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = (i * Math.PI) / 8 + (musicPlaying ? time * 0.2 : 0);
+    const radScale = i % 2 === 0 ? 1 : 0.48;
+    const px = cx + Math.cos(a) * (20 * radScale);
+    const py = cy + Math.sin(a) * (13 * radScale);
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.closePath();
+  ctx.fill();
+
+  // Expanding festive ripple wave when someone throws money
+  if (latestTip) {
+    const age = nowMs - latestTip.at;
+    if (age >= 0 && age < 1600) {
+      const p = age / 1600;
+      ctx.strokeStyle = `rgba(251, 211, 114, ${(1 - p) * 0.78})`;
+      ctx.lineWidth = 2.6 * (1 - p * 0.5);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx * (0.65 + p * 0.75), ry * (0.65 + p * 0.75), 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  }
+
+  // Interactive proximity highlight ring
+  if (nearDancer) {
+    const pulse = 0.55 + Math.sin(time * 4.5) * 0.25;
+    ctx.strokeStyle = `rgba(251, 191, 36, ${pulse})`;
+    ctx.setLineDash([6, 5]);
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, rx + 8, ry + 6, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  ctx.restore();
+}
+
+function drawBellyDancer(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  nowMs: number,
+  musicPlaying: boolean,
+  nearDancer: boolean,
+  latestTip: DancerTipEvent | null,
+  totalTips: number
+) {
+  const px = DANCER_POS.x;
+  const py = DANCER_POS.y;
+
+  const tipAge = latestTip ? nowMs - latestTip.at : Infinity;
+  const tipBoost = tipAge >= 0 && tipAge < 2600 ? Math.max(0, 1 - tipAge / 2600) : 0;
+
+  // Rhythm & choreography motion (subtle sway when paused, lively dance when music plays or tipped)
+  const energy = (musicPlaying ? 1 : 0.42) + tipBoost * 0.75;
+  const beatSpeed = musicPlaying ? 5.4 : 2.35;
+  const phase = time * beatSpeed;
+  const hipSway = Math.sin(phase) * (4.6 * energy);
+  const shoulderSway = Math.sin(phase + 0.85) * (2.6 * energy);
+  const bounce = Math.abs(Math.sin(phase * 2)) * (2.6 * energy);
+  const twirlShift = tipBoost > 0 ? Math.sin(tipAge * 0.011) * 3.5 * tipBoost : 0;
+  const bodyX = px + twirlShift * 0.4;
+  const bodyY = py - bounce;
+
+  ctx.save();
+
+  // Golden celebratory aura behind her when tipped
+  if (tipBoost > 0.02) {
+    const aura = ctx.createRadialGradient(bodyX, bodyY - 8, 4, bodyX, bodyY - 8, 44);
+    aura.addColorStop(0, `rgba(253, 224, 130, ${0.34 * tipBoost})`);
+    aura.addColorStop(0.6, `rgba(244, 114, 182, ${0.14 * tipBoost})`);
+    aura.addColorStop(1, 'rgba(253, 224, 130, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(bodyX, bodyY - 8, 44, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+  ctx.beginPath();
+  ctx.ellipse(px, py + 15, 16, 8, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Flowing translucent silk veil (tül şal) billowing behind raised hands
+  const leftHandX = bodyX - 18 - Math.cos(phase * 0.9) * (6.5 * energy);
+  const leftHandY = bodyY - 12 - Math.sin(phase * 1.15) * (7.5 * energy) - tipBoost * 6;
+  const rightHandX = bodyX + 18 + Math.cos(phase * 0.9 + 0.8) * (6.5 * energy);
+  const rightHandY = bodyY - 12 + Math.sin(phase * 1.15 + 0.7) * (7.5 * energy) - tipBoost * 6;
+
+  ctx.save();
+  const veilGrad = ctx.createLinearGradient(leftHandX, leftHandY, rightHandX, rightHandY + 18);
+  veilGrad.addColorStop(0, 'rgba(251, 113, 133, 0.48)');
+  veilGrad.addColorStop(0.5, 'rgba(253, 186, 116, 0.34)');
+  veilGrad.addColorStop(1, 'rgba(244, 63, 94, 0.48)');
+  ctx.fillStyle = veilGrad;
+  ctx.beginPath();
+  ctx.moveTo(leftHandX, leftHandY);
+  ctx.bezierCurveTo(
+    leftHandX - 12,
+    leftHandY - 14 - Math.sin(phase) * 5,
+    rightHandX + 12,
+    rightHandY - 14 + Math.cos(phase) * 5,
+    rightHandX,
+    rightHandY
+  );
+  ctx.bezierCurveTo(
+    rightHandX + 14,
+    rightHandY + 14 + Math.sin(phase * 1.2) * 4,
+    leftHandX - 14,
+    leftHandY + 14 - Math.cos(phase * 1.2) * 4,
+    leftHandX,
+    leftHandY
+  );
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(253, 224, 128, 0.65)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+  ctx.restore();
+
+  // Long dark flowing hair back layer (sways gracefully behind shoulders)
+  ctx.fillStyle = '#1b100d';
+  ctx.beginPath();
+  ctx.moveTo(bodyX - 11 + shoulderSway * 0.4, bodyY - 22);
+  ctx.quadraticCurveTo(bodyX - 17 - hipSway * 0.35, bodyY - 6, bodyX - 13 - hipSway * 0.5, bodyY + 4);
+  ctx.quadraticCurveTo(bodyX, bodyY + 9, bodyX + 13 - hipSway * 0.5, bodyY + 4);
+  ctx.quadraticCurveTo(bodyX + 17 - hipSway * 0.35, bodyY - 6, bodyX + 11 + shoulderSway * 0.4, bodyY - 22);
+  ctx.closePath();
+  ctx.fill();
+
+  // Bare dainty feet / gold anklets peeking below skirt
+  ctx.fillStyle = '#e5b28a';
+  ctx.beginPath();
+  ctx.ellipse(bodyX - 5 + hipSway * 0.25, py + 12, 3.5, 2.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(bodyX + 5 + hipSway * 0.25, py + 12, 3.5, 2.2, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Flowing layered crimson-rose chiffon skirt
+  const skirtTopX = bodyX + hipSway * 0.7;
+  const skirtTopY = bodyY + 1;
+  const skirtBotX = bodyX + hipSway * 1.05;
+  const skirtBotY = bodyY + 15;
+  const skirtFlare = 16 + Math.abs(hipSway) * 0.45 + tipBoost * 3.5;
+
+  const skirtGrad = ctx.createLinearGradient(skirtBotX, skirtTopY, skirtBotX, skirtBotY);
+  skirtGrad.addColorStop(0, '#be123c');
+  skirtGrad.addColorStop(0.58, '#e11d48');
+  skirtGrad.addColorStop(1, '#9f1239');
+  ctx.fillStyle = skirtGrad;
+  ctx.beginPath();
+  ctx.moveTo(skirtTopX - 9, skirtTopY);
+  ctx.quadraticCurveTo(skirtBotX - skirtFlare - 2, skirtTopY + 8, skirtBotX - skirtFlare, skirtBotY);
+  ctx.quadraticCurveTo(skirtBotX, skirtBotY + 4.5, skirtBotX + skirtFlare, skirtBotY);
+  ctx.quadraticCurveTo(skirtBotX + skirtFlare + 2, skirtTopY + 8, skirtTopX + 9, skirtTopY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Gold embroidered skirt hem & pleats
+  ctx.strokeStyle = '#facc15';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(skirtBotX - skirtFlare, skirtBotY);
+  ctx.quadraticCurveTo(skirtBotX, skirtBotY + 4.5, skirtBotX + skirtFlare, skirtBotY);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255, 226, 150, 0.32)';
+  ctx.lineWidth = 1;
+  for (let i = -2; i <= 2; i++) {
+    ctx.beginPath();
+    ctx.moveTo(skirtTopX + i * 3.4, skirtTopY + 2);
+    ctx.lineTo(skirtBotX + i * (skirtFlare * 0.38), skirtBotY + 1.5);
+    ctx.stroke();
+  }
+
+  // Warm midriff
+  ctx.fillStyle = '#e7b38b';
+  ctx.beginPath();
+  ctx.ellipse(bodyX + hipSway * 0.45, bodyY - 3, 7.2, 5.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Golden coin hip belt (şakşak kemeri) with shimmering coins
+  ctx.strokeStyle = '#f59e0b';
+  ctx.lineWidth = 2.8;
+  ctx.beginPath();
+  ctx.moveTo(skirtTopX - 10, skirtTopY + 0.5);
+  ctx.quadraticCurveTo(skirtTopX, skirtTopY + 4.2, skirtTopX + 10, skirtTopY + 0.5);
+  ctx.stroke();
+
+  for (let i = -3; i <= 3; i++) {
+    const t = i / 3;
+    const coinX = skirtTopX + t * 9.5;
+    const coinY = skirtTopY + 3.4 + (1 - t * t) * 2.2 + Math.sin(phase * 2.5 + i * 1.4) * 0.9;
+    const glint = 0.72 + Math.sin(time * 9 + i * 2.1) * 0.28;
+    ctx.fillStyle = glint > 0.88 ? '#fef08a' : '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(coinX, coinY, 1.9, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Graceful undulating arms
+  ctx.strokeStyle = '#e7b38b';
+  ctx.lineWidth = 4.2;
+  ctx.lineCap = 'round';
+  // Left arm
+  ctx.beginPath();
+  ctx.moveTo(bodyX - 8 + shoulderSway * 0.5, bodyY - 9);
+  ctx.quadraticCurveTo(
+    bodyX - 16,
+    bodyY - 6 + Math.sin(phase) * 3,
+    leftHandX,
+    leftHandY
+  );
+  ctx.stroke();
+  // Right arm
+  ctx.beginPath();
+  ctx.moveTo(bodyX + 8 + shoulderSway * 0.5, bodyY - 9);
+  ctx.quadraticCurveTo(
+    bodyX + 16,
+    bodyY - 6 - Math.sin(phase) * 3,
+    rightHandX,
+    rightHandY
+  );
+  ctx.stroke();
+
+  // Golden wrist bangles & finger cymbals (zil)
+  ctx.fillStyle = '#fde047';
+  ctx.strokeStyle = '#b45309';
+  ctx.lineWidth = 0.9;
+  for (const [hx, hy] of [
+    [leftHandX, leftHandY],
+    [rightHandX, rightHandY],
+  ]) {
+    ctx.beginPath();
+    ctx.arc(hx, hy, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Sequined crimson & gold bodice top
+  const torsoX = bodyX + shoulderSway * 0.5;
+  const torsoY = bodyY - 9.5;
+  ctx.fillStyle = '#be123c';
+  ctx.beginPath();
+  ctx.ellipse(torsoX - 4, torsoY, 5.2, 4.2, -0.15, 0, Math.PI * 2);
+  ctx.ellipse(torsoX + 4, torsoY, 5.2, 4.2, 0.15, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Golden necklace / center jewel
+  ctx.fillStyle = '#fef08a';
+  ctx.beginPath();
+  ctx.arc(torsoX, torsoY + 1, 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Head
+  const headX = bodyX + shoulderSway * 0.65;
+  const headY = bodyY - 21;
+  ctx.fillStyle = '#ebc09b';
+  ctx.beginPath();
+  ctx.arc(headX, headY, 10.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  // Dark hair crown framing face
+  ctx.fillStyle = '#1c110d';
+  ctx.beginPath();
+  ctx.arc(headX, headY - 2.2, 10.7, Math.PI * 1.04, Math.PI * 1.96);
+  ctx.quadraticCurveTo(headX + 4, headY - 7.5, headX, headY - 6.5);
+  ctx.quadraticCurveTo(headX - 4, headY - 7.5, headX - 10.5, headY - 3.5);
+  ctx.closePath();
+  ctx.fill();
+
+  // Golden jeweled headpiece / tiara with ruby center stone
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 1.6;
+  ctx.beginPath();
+  ctx.arc(headX, headY - 1.5, 9.6, Math.PI * 1.18, Math.PI * 1.82);
+  ctx.stroke();
+  ctx.fillStyle = '#f43f5e';
+  ctx.beginPath();
+  ctx.moveTo(headX, headY - 10.2);
+  ctx.lineTo(headX + 2.4, headY - 7.4);
+  ctx.lineTo(headX, headY - 4.8);
+  ctx.lineTo(headX - 2.4, headY - 7.4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = '#fef08a';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+
+  // Expressive kohl-lined eyes, rosy cheeks & joyful smile
+  ctx.fillStyle = '#1b110d';
+  ctx.beginPath();
+  ctx.ellipse(headX - 3.6, headY - 0.5, 1.8, 1.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(headX + 3.6, headY - 0.5, 1.8, 1.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Eye sparkle
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(headX - 3.1, headY - 1, 0.55, 0, Math.PI * 2);
+  ctx.arc(headX + 4.1, headY - 1, 0.55, 0, Math.PI * 2);
+  ctx.fill();
+  // Rosy cheeks
+  ctx.fillStyle = 'rgba(244, 63, 94, 0.28)';
+  ctx.beginPath();
+  ctx.ellipse(headX - 6, headY + 2, 2.2, 1.3, 0, 0, Math.PI * 2);
+  ctx.ellipse(headX + 6, headY + 2, 2.2, 1.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+  // Smile
+  ctx.strokeStyle = '#9f1239';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(headX, headY + 2.4, tipBoost > 0.1 ? 3.2 : 2.5, 0.15 * Math.PI, 0.85 * Math.PI);
+  ctx.stroke();
+
+  // Twinkling sparkles around her when dancing to music or tipped
+  if (musicPlaying || tipBoost > 0.05) {
+    const sparkCount = tipBoost > 0.05 ? 6 : 3;
+    for (let i = 0; i < sparkCount; i++) {
+      const a = time * (1.8 + i * 0.2) + (i * Math.PI * 2) / sparkCount;
+      const dist = 24 + Math.sin(time * 3 + i) * 7 + tipBoost * 8;
+      const sx = bodyX + Math.cos(a) * dist;
+      const sy = bodyY - 10 + Math.sin(a * 1.2) * 14;
+      const sAlpha = (0.45 + 0.55 * Math.sin(time * 7 + i * 2)) * (tipBoost > 0 ? 1 : 0.65);
+      drawSparkleStar(ctx, sx, sy, 3.2 + tipBoost * 1.8, '#fde047', sAlpha);
+    }
+  }
+
+  // Nameplate & accumulated tips counter
+  const labelText = totalTips > 0 ? `Dansöz · ₺${totalTips}` : 'Dansöz';
+  ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
+  const nameW = Math.max(54, ctx.measureText(labelText).width + 14);
+  ctx.fillStyle = nearDancer ? 'rgba(66, 19, 34, 0.92)' : 'rgba(24, 15, 10, 0.84)';
+  drawRoundedRect(ctx, px - nameW / 2, py + 20, nameW, 18, 9);
+  ctx.fill();
+  ctx.strokeStyle = nearDancer ? 'rgba(251, 191, 36, 0.78)' : 'rgba(245, 194, 107, 0.38)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = nearDancer ? '#fde68a' : '#f8d89c';
+  ctx.fillText(labelText, px, py + 33);
+
+  // Festive thank-you speech bubble when recently tipped (3.2 seconds)
+  if (latestTip && tipAge >= 0 && tipAge < 3200) {
+    const alpha = tipAge > 2600 ? Math.max(0, 1 - (tipAge - 2600) / 600) : 1;
+    const pop = tipAge < 180 ? 0.75 + (tipAge / 180) * 0.25 : 1;
+    const bubbleText = `${latestTip.phrase}`;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(headX, headY - 22);
+    ctx.scale(pop, pop);
+    ctx.font = '700 11.5px "Plus Jakarta Sans", sans-serif';
+    const bw = Math.max(66, ctx.measureText(bubbleText).width + 20);
+    const bx = -bw / 2;
+    const by = -28;
+
+    ctx.fillStyle = '#fff9ee';
+    drawRoundedRect(ctx, bx, by, bw, 24, 11);
+    ctx.fill();
+    ctx.strokeStyle = '#d97706';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Pointer triangle
+    ctx.beginPath();
+    ctx.moveTo(-4, by + 23);
+    ctx.lineTo(4, by + 23);
+    ctx.lineTo(0, by + 29);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = '#7c1d2e';
+    ctx.textAlign = 'center';
+    ctx.fillText(bubbleText, 0, by + 16);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+const BILL_PALETTES = [
+  { bg: '#2d8a68', border: '#a7f3d0', text: '#ecfdf5' }, // ₺100 teal-green
+  { bg: '#c77d24', border: '#fde68a', text: '#fffbeb' }, // ₺200 warm gold
+  { bg: '#8b4677', border: '#f5d0fe', text: '#fdf4ff' }, // ₺50 plum-rose
+];
+
+function drawMoneyThrowEffects(
+  ctx: CanvasRenderingContext2D,
+  tipEvents: DancerTipEvent[],
+  nowMs: number
+) {
+  if (!tipEvents || tipEvents.length === 0) return;
+
+  for (const tip of tipEvents) {
+    const age = nowMs - tip.at;
+    if (age < 0 || age > 3000) continue;
+
+    const seed = hashSeed(tip.id);
+
+    // 1. 7 Fluttering Banknotes arcing from thrower -> around dancer's rug
+    const billCount = 7;
+    for (let i = 0; i < billCount; i++) {
+      const delay = i * 48;
+      const bAge = age - delay;
+      if (bAge < 0) continue;
+
+      const flightDur = 920 + seededRand(seed, i * 11 + 1) * 340;
+      const restDur = 1100;
+      const totalDur = flightDur + restDur;
+      if (bAge > totalDur) continue;
+
+      const targetAngle = seededRand(seed, i * 11 + 2) * Math.PI * 2;
+      const targetRadius = 16 + seededRand(seed, i * 11 + 3) * 38;
+      const destX = DANCER_POS.x + Math.cos(targetAngle) * targetRadius;
+      const destY = DANCER_POS.y + 8 + Math.sin(targetAngle) * (targetRadius * 0.65);
+
+      const startX = tip.fromX;
+      const startY = tip.fromY - 12;
+      const arcPeak = 64 + seededRand(seed, i * 11 + 4) * 36;
+      const palette = BILL_PALETTES[(seed + i) % BILL_PALETTES.length];
+      const baseRot = seededRand(seed, i * 11 + 5) * Math.PI * 2;
+      const spinDir = i % 2 === 0 ? 1 : -1;
+
+      let x = destX;
+      let y = destY;
+      let rot = baseRot;
+      let flipScale = 1;
+      let alpha = 1;
+
+      if (bAge < flightDur) {
+        const t = bAge / flightDur;
+        // Ease-out horizontal travel + soft sinusoidal leaf flutter near landing
+        const ease = 1 - Math.pow(1 - t, 2.1);
+        const flutter = Math.sin(t * Math.PI * 4.5 + i * 1.7) * (13 * Math.sin(t * Math.PI));
+        const arcLift = Math.sin(t * Math.PI) * arcPeak;
+        x = startX + (destX - startX) * ease + flutter;
+        y = startY + (destY - startY) * ease - arcLift;
+        rot = baseRot + t * Math.PI * 2.4 * spinDir;
+        flipScale = 0.35 + Math.abs(Math.cos(t * Math.PI * 3.8 + i)) * 0.65;
+        alpha = t < 0.08 ? t / 0.08 : 1;
+      } else {
+        const restT = (bAge - flightDur) / restDur;
+        rot = baseRot + Math.PI * 2.4 * spinDir;
+        flipScale = 0.85;
+        alpha = restT > 0.55 ? Math.max(0, 1 - (restT - 0.55) / 0.45) : 0.92;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(x, y);
+      ctx.rotate(rot);
+      ctx.scale(1, flipScale);
+
+      // Banknote rectangle
+      ctx.fillStyle = palette.bg;
+      drawRoundedRect(ctx, -9, -4.8, 18, 9.6, 1.8);
+      ctx.fill();
+      ctx.strokeStyle = palette.border;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Inner decorative band & ₺ symbol
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
+      ctx.fillRect(-3.5, -4.2, 7, 8.4);
+      ctx.fillStyle = palette.text;
+      ctx.font = '700 7px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('₺', 0, 0.4);
+      ctx.restore();
+    }
+
+    // 2. 9 Glinting Gold Coins with quick arc & soft ground bounce
+    const coinCount = 9;
+    for (let i = 0; i < coinCount; i++) {
+      const delay = i * 32;
+      const cAge = age - delay;
+      if (cAge < 0) continue;
+
+      const flightDur = 580 + seededRand(seed, 200 + i * 7 + 1) * 240;
+      const restDur = 760;
+      if (cAge > flightDur + restDur) continue;
+
+      const angle = seededRand(seed, 200 + i * 7 + 2) * Math.PI * 2;
+      const dist = 12 + seededRand(seed, 200 + i * 7 + 3) * 34;
+      const destX = DANCER_POS.x + Math.cos(angle) * dist;
+      const destY = DANCER_POS.y + 10 + Math.sin(angle) * (dist * 0.62);
+      const peak = 52 + seededRand(seed, 200 + i * 7 + 4) * 34;
+
+      let x = destX;
+      let y = destY;
+      let scaleX = 1;
+      let alpha = 1;
+
+      if (cAge < flightDur) {
+        const t = cAge / flightDur;
+        x = tip.fromX + (destX - tip.fromX) * t;
+        y = tip.fromY - 12 + (destY - (tip.fromY - 12)) * t - Math.sin(t * Math.PI) * peak;
+        scaleX = 0.4 + Math.abs(Math.cos(t * Math.PI * 6 + i)) * 0.6;
+      } else {
+        const rt = (cAge - flightDur) / restDur;
+        const bounceH = rt < 0.28 ? Math.sin((rt / 0.28) * Math.PI) * 8 : 0;
+        y = destY - bounceH;
+        alpha = rt > 0.5 ? Math.max(0, 1 - (rt - 0.5) / 0.5) : 1;
+      }
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(x, y);
+      ctx.scale(scaleX, 1);
+      ctx.fillStyle = '#fbbf24';
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#b45309';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      ctx.fillStyle = '#fef9c3';
+      ctx.beginPath();
+      ctx.arc(-1, -1, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // 3. Celebratory rising "+₺{amount}" gold text above dancer
+    if (age >= 120 && age < 1450) {
+      const t = (age - 120) / 1330;
+      const alpha = t < 0.15 ? t / 0.15 : t > 0.68 ? Math.max(0, 1 - (t - 0.68) / 0.32) : 1;
+      const driftX = (seededRand(seed, 999) - 0.5) * 28;
+      const tx = DANCER_POS.x + driftX;
+      const ty = DANCER_POS.y - 34 - t * 30;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.font = '800 14px "Plus Jakarta Sans", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = 'rgba(28, 14, 10, 0.9)';
+      ctx.strokeText(`+₺${tip.amount}`, tx, ty);
+      ctx.fillStyle = '#fde047';
+      ctx.fillText(`+₺${tip.amount}`, tx, ty);
+      ctx.restore();
+    }
+  }
+}
+
 export function renderCafeWorld(input: CafeRenderInput) {
   const {
     ctx,
@@ -1302,11 +1953,15 @@ export function renderCafeWorld(input: CafeRenderInput) {
     nearbyTableId,
     nearTeaBar,
     nearJukebox,
+    nearDancer,
     musicPlaying,
+    dancerTips = 0,
+    tipEvents = [],
     walkTarget,
   } = input;
 
   const nowMs = Date.now();
+  const latestTip = tipEvents.length > 0 ? tipEvents[tipEvents.length - 1] : null;
 
   // Exterior cafe void
   ctx.fillStyle = '#140e0a';
@@ -1418,9 +2073,10 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.stroke();
   }
 
-  // 5. Tea bar, Jukebox & Plants
+  // 5. Tea bar, Jukebox, Belly Dancer Stage Rug & Plants
   drawTeaBar(ctx, time, nearTeaBar);
   drawJukebox(ctx, time, Boolean(musicPlaying), Boolean(nearJukebox));
+  drawDancerStageRug(ctx, time, nowMs, Boolean(musicPlaying), Boolean(nearDancer), latestTip);
   drawPlant(ctx, 70, 126, time);
   drawPlant(ctx, 1288, 126, time);
   drawPlant(ctx, 70, 824, time);
@@ -1436,7 +2092,7 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.stroke();
     ctx.setLineDash([]);
   }
-  if (nearJukebox) {
+  if (nearJukebox && !nearDancer) {
     ctx.strokeStyle = 'rgba(245, 185, 92, 0.45)';
     ctx.setLineDash([5, 5]);
     ctx.lineWidth = 2;
@@ -1446,13 +2102,15 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.setLineDash([]);
   }
 
-  // 6. Tables & Players sorted by Y for natural 2.5D depth overlap
+  // 6. Tables, Belly Dancer & Players sorted by Y for natural 2.5D depth overlap
   type DrawItem =
     | { kind: 'table'; y: number; def: CafeTableDef }
+    | { kind: 'dancer'; y: number }
     | { kind: 'player'; y: number; player: RenderPlayer };
 
   const items: DrawItem[] = [
     ...CAFE_TABLES.map((def) => ({ kind: 'table' as const, y: def.y, def })),
+    { kind: 'dancer' as const, y: DANCER_POS.y },
     ...players.map((player) => ({ kind: 'player' as const, y: player.renderY, player })),
   ];
   items.sort((a, b) => a.y - b.y);
@@ -1460,22 +2118,38 @@ export function renderCafeWorld(input: CafeRenderInput) {
   for (const item of items) {
     if (item.kind === 'table') {
       drawTable(ctx, item.def, tables[item.def.id], nearbyTableId === item.def.id);
+    } else if (item.kind === 'dancer') {
+      drawBellyDancer(
+        ctx,
+        time,
+        nowMs,
+        Boolean(musicPlaying),
+        Boolean(nearDancer),
+        latestTip,
+        dancerTips
+      );
     } else {
       drawPlayer(ctx, item.player, item.player.id === localPlayerId, nowMs);
     }
   }
 
-  // 7. Warm brass pendant lamp light pools over each table & tea bar
+  // 6b. Flying banknotes, gold coins & "+₺" celebration effects over characters
+  drawMoneyThrowEffects(ctx, tipEvents, nowMs);
+
+  // 7. Warm brass pendant lamp light pools over each table, tea bar & dancer stage
+  const dancerSpotlightBoost =
+    latestTip && nowMs - latestTip.at < 2400 ? 0.2 : musicPlaying ? 0.16 : 0.12;
   const lampPoints = [
-    ...CAFE_TABLES.map((t) => ({ x: t.x, y: t.y, r: 175 })),
-    { x: 270, y: 155, r: 190 },
+    ...CAFE_TABLES.map((t) => ({ x: t.x, y: t.y, r: 175, a: 0.13 })),
+    { x: 270, y: 155, r: 190, a: 0.13 },
+    { x: DANCER_POS.x, y: DANCER_POS.y, r: 125, a: dancerSpotlightBoost },
   ];
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const lp of lampPoints) {
     const g = ctx.createRadialGradient(lp.x, lp.y, 10, lp.x, lp.y, lp.r);
-    g.addColorStop(0, 'rgba(255, 198, 108, 0.13)');
-    g.addColorStop(0.55, 'rgba(255, 178, 86, 0.045)');
+    g.addColorStop(0, `rgba(255, 198, 108, ${lp.a})`);
+    g.addColorStop(0.55, `rgba(255, 178, 86, ${lp.a * 0.35})`);
     g.addColorStop(1, 'rgba(255, 178, 86, 0)');
     ctx.fillStyle = g;
     ctx.beginPath();

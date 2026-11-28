@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import {
+  Banknote,
   Check,
   Coffee,
   Copy,
@@ -16,6 +17,8 @@ import {
 import {
   CAFE_OBSTACLES,
   CAFE_TABLES,
+  DANCER_INTERACT_POINT,
+  DANCER_POS,
   JUKEBOX_INTERACT_POINT,
   JUKEBOX_RECT,
   QUICK_CHAT_PHRASES,
@@ -25,6 +28,7 @@ import {
   type CafeEmoteId,
   type CafePlayer,
   type CafeTrackId,
+  type DancerTipEvent,
   type DrinkType,
   type RoomMusicState,
   type TableSession,
@@ -46,6 +50,9 @@ interface CafeWorldProps {
   onSetMusicVolume: (vol: number) => void;
   onToggleMusicLocalMute: () => void;
   onSendEmote: (emoteId: CafeEmoteId) => void;
+  dancerTips: number;
+  tipEvents: DancerTipEvent[];
+  onTipDancer: () => void;
   onMove: (x: number, y: number, facing: number, moving: boolean) => void;
   onSitAtTable: (tableId: string) => void;
   onSpectateTable: (tableId: string) => void;
@@ -83,6 +90,9 @@ export function CafeWorld({
   onSetMusicVolume,
   onToggleMusicLocalMute,
   onSendEmote,
+  dancerTips,
+  tipEvents,
+  onTipDancer,
   onMove,
   onSitAtTable,
   onSpectateTable,
@@ -94,6 +104,9 @@ export function CafeWorld({
   const playersRef = useRef<Record<string, CafePlayer>>(players);
   const tablesRef = useRef<Record<string, TableSession>>(tables);
   const musicRef = useRef<RoomMusicState>(music);
+  const dancerTipsRef = useRef<number>(dancerTips);
+  const tipEventsRef = useRef<DancerTipEvent[]>(tipEvents);
+  const onTipDancerRef = useRef(onTipDancer);
   const onMoveRef = useRef(onMove);
   const onSitRef = useRef(onSitAtTable);
   const onSpectateRef = useRef(onSpectateTable);
@@ -102,6 +115,9 @@ export function CafeWorld({
   playersRef.current = players;
   tablesRef.current = tables;
   musicRef.current = music;
+  dancerTipsRef.current = dancerTips;
+  tipEventsRef.current = tipEvents;
+  onTipDancerRef.current = onTipDancer;
   onMoveRef.current = onMove;
   onSitRef.current = onSitAtTable;
   onSpectateRef.current = onSpectateTable;
@@ -138,6 +154,7 @@ export function CafeWorld({
     at: number;
     targetTableId?: string;
     openJukebox?: boolean;
+    tipDancer?: boolean;
   } | null>(null);
   const cameraRef = useRef<{ x: number; y: number; zoom: number }>({
     x: 680,
@@ -146,13 +163,32 @@ export function CafeWorld({
   });
   const lastNetSentRef = useRef<number>(0);
 
+  // Face the dancer, immediately sync coordinates to server, and trigger tip animation
+  const triggerTipDancer = () => {
+    const faceAngle = Math.atan2(
+      DANCER_POS.y - localPosRef.current.y,
+      DANCER_POS.x - localPosRef.current.x
+    );
+    localPosRef.current.facing = faceAngle;
+    onMoveRef.current(
+      Math.round(localPosRef.current.x * 10) / 10,
+      Math.round(localPosRef.current.y * 10) / 10,
+      Math.round(faceAngle * 100) / 100,
+      false
+    );
+    lastNetSentRef.current = performance.now();
+    onTipDancerRef.current();
+  };
+
   // Proximity HUD state (only updated when proximity target actually changes)
   const [nearbyTableId, setNearbyTableId] = useState<string | null>(null);
   const [nearTeaBar, setNearTeaBar] = useState(false);
   const [nearJukebox, setNearJukebox] = useState(false);
+  const [nearDancer, setNearDancer] = useState(false);
   const nearbyTableRef = useRef<string | null>(null);
   const nearTeaBarRef = useRef(false);
   const nearJukeboxRef = useRef(false);
+  const nearDancerRef = useRef(false);
 
   // HUD controls state
   const [copied, setCopied] = useState(false);
@@ -209,6 +245,9 @@ export function CafeWorld({
         } else if (nearTeaBarRef.current) {
           e.preventDefault();
           onOrderDrink('tea');
+        } else if (nearDancerRef.current) {
+          e.preventDefault();
+          triggerTipDancer();
         } else if (nearJukeboxRef.current) {
           e.preventDefault();
           setMusicOpen((o) => !o);
@@ -302,9 +341,12 @@ export function CafeWorld({
           if (dist < 14) {
             const targetTable = walkGoalRef.current.targetTableId;
             const shouldOpenJukebox = walkGoalRef.current.openJukebox;
+            const shouldTipDancer = walkGoalRef.current.tipDancer;
             walkGoalRef.current = null;
             if (targetTable) {
               interactWithTable(targetTable);
+            } else if (shouldTipDancer) {
+              triggerTipDancer();
             } else if (shouldOpenJukebox) {
               setMusicOpen(true);
               setChatOpen(false);
@@ -349,6 +391,15 @@ export function CafeWorld({
                 walkGoalRef.current = null;
                 interactWithTable(tid);
               }
+            }
+          } else if (walkGoalRef.current?.tipDancer) {
+            const distToDancer = Math.hypot(
+              localPosRef.current.x - DANCER_POS.x,
+              localPosRef.current.y - DANCER_POS.y
+            );
+            if (distToDancer < 76) {
+              walkGoalRef.current = null;
+              triggerTipDancer();
             }
           }
         }
@@ -404,6 +455,16 @@ export function CafeWorld({
         if (isNearJuke !== nearJukeboxRef.current) {
           nearJukeboxRef.current = isNearJuke;
           setNearJukebox(isNearJuke);
+        }
+
+        const dancerDist = Math.hypot(
+          localPosRef.current.x - DANCER_INTERACT_POINT.x,
+          localPosRef.current.y - DANCER_INTERACT_POINT.y
+        );
+        const isNearDancer = dancerDist < DANCER_INTERACT_POINT.radius;
+        if (isNearDancer !== nearDancerRef.current) {
+          nearDancerRef.current = isNearDancer;
+          setNearDancer(isNearDancer);
         }
       }
 
@@ -484,7 +545,10 @@ export function CafeWorld({
         nearbyTableId: nearbyTableRef.current,
         nearTeaBar: nearTeaBarRef.current,
         nearJukebox: nearJukeboxRef.current,
+        nearDancer: nearDancerRef.current,
         musicPlaying: musicRef.current.playing,
+        dancerTips: dancerTipsRef.current,
+        tipEvents: tipEventsRef.current,
         walkTarget: walkGoalRef.current,
       });
       ctx.restore();
@@ -557,6 +621,35 @@ export function CafeWorld({
       return;
     }
 
+    // Check if user tapped on the Belly Dancer (Dansöz)
+    if (
+      Math.abs(wx - DANCER_POS.x) <= 44 &&
+      wy >= DANCER_POS.y - 44 &&
+      wy <= DANCER_POS.y + 38
+    ) {
+      const dist = Math.hypot(
+        localPosRef.current.x - DANCER_INTERACT_POINT.x,
+        localPosRef.current.y - DANCER_INTERACT_POINT.y
+      );
+      if (dist < DANCER_INTERACT_POINT.radius) {
+        triggerTipDancer();
+      } else {
+        const ang = Math.atan2(
+          localPosRef.current.y - DANCER_POS.y,
+          localPosRef.current.x - DANCER_POS.x
+        );
+        const standX = DANCER_POS.x + Math.cos(ang) * 58;
+        const standY = Math.max(176, DANCER_POS.y + Math.sin(ang) * 54);
+        walkGoalRef.current = {
+          x: standX,
+          y: standY,
+          at: Date.now(),
+          tipDancer: true,
+        };
+      }
+      return;
+    }
+
     // Check if user tapped on Jukebox (Kafe Pikabı)
     if (
       wx >= JUKEBOX_RECT.x - 10 &&
@@ -574,8 +667,8 @@ export function CafeWorld({
         setEmoteOpen(false);
       } else {
         walkGoalRef.current = {
-          x: JUKEBOX_INTERACT_POINT.x,
-          y: JUKEBOX_INTERACT_POINT.y,
+          x: 772,
+          y: 158,
           at: Date.now(),
           openJukebox: true,
         };
@@ -838,19 +931,37 @@ export function CafeWorld({
                 </div>
               )}
 
-              {!nearbyTableDef && !nearTeaBar && nearJukebox && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMusicOpen((o) => !o);
-                    setChatOpen(false);
-                    setEmoteOpen(false);
-                  }}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-bold text-xs sm:text-sm shadow-xl whitespace-nowrap"
-                >
-                  <Disc3 className="w-4 h-4" />
-                  Kafe Pikabını Aç
-                </button>
+              {!nearbyTableDef && !nearTeaBar && (nearDancer || nearJukebox) && (
+                <div className="flex items-center gap-2">
+                  {nearJukebox && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMusicOpen((o) => !o);
+                        setChatOpen(false);
+                        setEmoteOpen(false);
+                      }}
+                      className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap ${
+                        nearDancer
+                          ? 'bg-[#2f1d13] hover:bg-[#42291b] border border-amber-300/25 text-amber-100'
+                          : 'bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-bold'
+                      }`}
+                    >
+                      <Disc3 className="w-4 h-4" />
+                      {nearDancer ? 'Pikap' : 'Kafe Pikabını Aç'}
+                    </button>
+                  )}
+                  {nearDancer && (
+                    <button
+                      type="button"
+                      onClick={triggerTipDancer}
+                      className="flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180f0a] font-bold text-xs sm:text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap"
+                    >
+                      <Banknote className="w-4 h-4" />
+                      Para At
+                    </button>
+                  )}
+                </div>
               )}
 
               {/* Live Emote Picker Popover */}

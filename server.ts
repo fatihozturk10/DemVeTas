@@ -9,6 +9,7 @@ import {
   CAFE_EMOTES,
   CAFE_TABLES,
   CAFE_TRACKS,
+  DANCER_POS,
   DEFAULT_BATTLESHIP_OPTIONS,
   DEFAULT_DOST_KAZIGI_OPTIONS,
   DEFAULT_EXQUISITE_CORPSE_OPTIONS,
@@ -30,6 +31,7 @@ import {
   type CafeTrackId,
   type CardGameType,
   type ClientMessage,
+  type DancerTipEvent,
   type DiceGameType,
   type DostKazigiOptions,
   type DrawingGameType,
@@ -154,8 +156,20 @@ interface ServerRoom {
   disconnectTimers: Map<string, ReturnType<typeof setTimeout>>;
   tables: Record<string, TableSession>;
   music: RoomMusicState;
+  dancerTips: number;
+  lastTipAt: Map<string, number>;
   emptySince: number | null;
 }
+
+const DANCER_TIP_PHRASES = [
+  'Yaşa!',
+  'Eline sağlık!',
+  'Helal olsun!',
+  'Çok yaşa!',
+  'Şerefine!',
+  'Bravo!',
+];
+const DANCER_TIP_AMOUNTS = [50, 100, 100, 200];
 
 const RECONNECT_GRACE_MS = 45_000;
 const HEARTBEAT_INTERVAL_MS = 20_000;
@@ -226,6 +240,8 @@ function createRoom(): ServerRoom {
       trackId: 'lo_fi',
       updatedBy: null,
     },
+    dancerTips: 0,
+    lastTipAt: new Map(),
     emptySince: null,
   };
   rooms.set(code, room);
@@ -428,6 +444,7 @@ function buildSnapshotForPlayer(room: ServerRoom, playerId: string): RoomSnapsho
     players: Array.from(room.players.values()),
     tables: projectedTables,
     music: room.music,
+    dancerTips: room.dancerTips,
   };
 }
 
@@ -883,6 +900,40 @@ async function startServer() {
             music: { ...currentRoom.music },
           });
         }
+        return;
+      }
+
+      if (msg.type === 'dancer:tip') {
+        if (player.seatedTableId || player.spectatingTableId) return;
+        const dist = Math.hypot(player.x - DANCER_POS.x, player.y - DANCER_POS.y);
+        if (dist > 185) return;
+        const now = Date.now();
+        const prevTipAt = currentRoom.lastTipAt.get(player.id) ?? 0;
+        if (now - prevTipAt < 350) return;
+        currentRoom.lastTipAt.set(player.id, now);
+
+        const amount =
+          DANCER_TIP_AMOUNTS[Math.floor(Math.random() * DANCER_TIP_AMOUNTS.length)];
+        const phrase =
+          DANCER_TIP_PHRASES[Math.floor(Math.random() * DANCER_TIP_PHRASES.length)];
+        currentRoom.dancerTips += amount;
+
+        const tip: DancerTipEvent = {
+          id: `tip-${now.toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+          playerId: player.id,
+          playerName: player.name,
+          fromX: player.x,
+          fromY: player.y,
+          at: now,
+          amount,
+          phrase,
+        };
+
+        broadcast(currentRoom, {
+          type: 'dancer:tipped',
+          tip,
+          totalTips: currentRoom.dancerTips,
+        });
         return;
       }
 

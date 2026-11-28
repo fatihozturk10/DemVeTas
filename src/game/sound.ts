@@ -164,6 +164,47 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.15);
   }
+
+  public playMoneyThrow(): void {
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    // Soft flutter/whoosh of tossed banknotes
+    const whooshOsc = ctx.createOscillator();
+    const whooshGain = ctx.createGain();
+    whooshOsc.type = 'triangle';
+    whooshOsc.frequency.setValueAtTime(280, now);
+    whooshOsc.frequency.exponentialRampToValueAtTime(620, now + 0.09);
+    whooshGain.gain.setValueAtTime(0.045, now);
+    whooshGain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    whooshOsc.connect(whooshGain);
+    whooshGain.connect(ctx.destination);
+    whooshOsc.start(now);
+    whooshOsc.stop(now + 0.12);
+
+    // Sparkling metallic gold coin jingles & finger-cymbal (zil) shimmer
+    const chimes = [
+      { delay: 0.03, freq: 2350, dur: 0.19, vol: 0.05 },
+      { delay: 0.08, freq: 3140, dur: 0.22, vol: 0.045 },
+      { delay: 0.13, freq: 2790, dur: 0.2, vol: 0.042 },
+      { delay: 0.18, freq: 3720, dur: 0.26, vol: 0.04 },
+    ];
+    for (const c of chimes) {
+      const t = now + c.delay;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(c.freq, t);
+      osc.frequency.exponentialRampToValueAtTime(c.freq * 1.03, t + c.dur);
+      gain.gain.setValueAtTime(c.vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + c.dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + c.dur + 0.02);
+    }
+  }
 }
 
 export const sound = new SoundEngine();

@@ -42,6 +42,7 @@ export default function App() {
     sendDrink,
     sendEmote,
     setRoomMusic,
+    tipDancer,
     sitAtTable,
     leaveTable,
     spectateTable,
@@ -137,6 +138,9 @@ export default function App() {
             onSetMusicVolume={handleSetMusicVolume}
             onToggleMusicLocalMute={handleToggleMusicLocalMute}
             onSendEmote={sendEmote}
+            dancerTips={state.dancerTips}
+            tipEvents={state.tipEvents}
+            onTipDancer={tipDancer}
             onMove={sendMove}
             onSitAtTable={sitAtTable}
             onSpectateTable={spectateTable}
