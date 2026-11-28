@@ -2,18 +2,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Check,
   Clock,
-  Eraser,
   Eye,
   EyeOff,
   Paintbrush,
   Send,
   SlidersHorizontal,
   Sparkles,
-  Trash2,
   Trophy,
-  Undo2,
 } from 'lucide-react';
 import type { DrawStroke, PictionaryClientState } from '../../shared/pictionary';
+import { isShapeTool, type DrawToolKind } from '../../shared/drawingTools';
+import {
+  PAPER_BG,
+  computeCurveControlPoint,
+  constrainShapePoint,
+  drawCurveGuideOverlay,
+  renderDrawOperation,
+} from '../../game/drawingRender';
+import { DrawingToolbar } from './DrawingToolbar';
 import { sound } from '../../game/sound';
 
 interface PictionaryBoardProps {
@@ -23,75 +29,6 @@ interface PictionaryBoardProps {
   onAction: (action: Record<string, unknown>) => void;
   onRematch: () => void;
   onReturnToLobby: () => void;
-}
-
-const PAPER_BG = '#fffdf8';
-
-const PALETTE: { color: string; label: string }[] = [
-  { color: '#1c1917', label: 'Mürekkepli Siyah' },
-  { color: '#57534e', label: 'Kömür Gri' },
-  { color: '#dc2626', label: 'Kırmızı' },
-  { color: '#ea580c', label: 'Turuncu' },
-  { color: '#eab308', label: 'Sarı' },
-  { color: '#16a34a', label: 'Yeşil' },
-  { color: '#0284c7', label: 'Mavi' },
-  { color: '#7c3aed', label: 'Mor' },
-  { color: '#92400e', label: 'Kahverengi' },
-  { color: '#db2777', label: 'Pembe' },
-];
-
-const BRUSH_SIZES: { size: number; label: string; dotClass: string }[] = [
-  { size: 4, label: 'İnce', dotClass: 'w-2 h-2' },
-  { size: 9, label: 'Orta', dotClass: 'w-3 h-3' },
-  { size: 18, label: 'Kalın', dotClass: 'w-4 h-4' },
-];
-
-function renderStroke(
-  ctx: CanvasRenderingContext2D,
-  stroke: DrawStroke,
-  w: number,
-  h: number
-) {
-  const pts = stroke.points;
-  if (pts.length === 0) return;
-
-  const lineWidth = Math.max(1.5, (stroke.size / 1000) * w);
-  const strokeStyle = stroke.eraser ? PAPER_BG : stroke.color;
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = lineWidth;
-  ctx.strokeStyle = strokeStyle;
-  ctx.fillStyle = strokeStyle;
-
-  if (pts.length === 1) {
-    ctx.beginPath();
-    ctx.arc(pts[0][0] * w, pts[0][1] * h, lineWidth / 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0] * w, pts[0][1] * h);
-
-  if (pts.length === 2) {
-    ctx.lineTo(pts[1][0] * w, pts[1][1] * h);
-  } else {
-    for (let i = 1; i < pts.length - 1; i++) {
-      const cx = pts[i][0] * w;
-      const cy = pts[i][1] * h;
-      const nx = pts[i + 1][0] * w;
-      const ny = pts[i + 1][1] * h;
-      ctx.quadraticCurveTo(cx, cy, (cx + nx) / 2, (cy + ny) / 2);
-    }
-    const last = pts[pts.length - 1];
-    ctx.lineTo(last[0] * w, last[1] * h);
-  }
-
-  ctx.stroke();
-  ctx.restore();
 }
 
 export function PictionaryBoard({
@@ -104,7 +41,9 @@ export function PictionaryBoard({
 }: PictionaryBoardProps) {
   const [brushColor, setBrushColor] = useState('#1c1917');
   const [brushSize, setBrushSize] = useState(9);
-  const [eraserMode, setEraserMode] = useState(false);
+  const [tool, setTool] = useState<DrawToolKind>('freehand');
+  const [shapeFilled, setShapeFilled] = useState(false);
+  const [curveBending, setCurveBending] = useState(false);
   const [guessText, setGuessText] = useState('');
   const [practiceRole, setPracticeRole] = useState<'drawer' | 'guesser'>('drawer');
   const [secondsLeft, setSecondsLeft] = useState(0);
@@ -114,7 +53,10 @@ export function PictionaryBoard({
   const feedEndRef = useRef<HTMLDivElement | null>(null);
 
   const activeStrokeRef = useRef<DrawStroke | null>(null);
+  const curveStageRef = useRef<'idle' | 'endpoints' | 'bending'>('idle');
+  const curveDraggingBendRef = useRef<boolean>(false);
   const pendingPointsRef = useRef<[number, number][]>([]);
+  const shapeDirtyRef = useRef<boolean>(false);
   const flushTimerRef = useRef<number | null>(null);
   const clockOffsetRef = useRef<number>(state.serverNow - Date.now());
   const prevCorrectCountRef = useRef<number>(state.guessedSeats.length);
@@ -245,10 +187,13 @@ export function PictionaryBoard({
     } else {
       for (const s of state.strokes) {
         if (active && s.id === active.id) continue;
-        renderStroke(ctx, s, cssW, cssH);
+        renderDrawOperation(ctx, s, cssW, cssH, { dpr });
       }
       if (active) {
-        renderStroke(ctx, active, cssW, cssH);
+        renderDrawOperation(ctx, active, cssW, cssH, { dpr });
+        if (curveStageRef.current === 'bending') {
+          drawCurveGuideOverlay(ctx, active, cssW, cssH);
+        }
       }
     }
 
@@ -269,26 +214,25 @@ export function PictionaryBoard({
     return () => observer.disconnect();
   }, [redrawCanvas]);
 
-  // Clear local in-flight stroke when leaving drawing phase
-  useEffect(() => {
-    if (state.phase !== 'drawing') {
-      activeStrokeRef.current = null;
-      pendingPointsRef.current = [];
-      if (flushTimerRef.current) {
-        window.clearTimeout(flushTimerRef.current);
-        flushTimerRef.current = null;
-      }
-    }
-  }, [state.phase]);
-
-  const flushPendingPoints = useCallback(() => {
+  const flushPendingUpdates = useCallback(() => {
     if (flushTimerRef.current) {
       window.clearTimeout(flushTimerRef.current);
       flushTimerRef.current = null;
     }
     const active = activeStrokeRef.current;
-    if (!active || pendingPointsRef.current.length === 0) return;
+    if (!active) return;
 
+    if (shapeDirtyRef.current) {
+      shapeDirtyRef.current = false;
+      onAction({
+        kind: 'stroke_update',
+        strokeId: active.id,
+        points: active.points,
+      });
+      return;
+    }
+
+    if (pendingPointsRef.current.length === 0) return;
     const batch = pendingPointsRef.current;
     pendingPointsRef.current = [];
     onAction({
@@ -298,11 +242,45 @@ export function PictionaryBoard({
     });
   }, [onAction]);
 
+  const finalizePendingCurve = useCallback(() => {
+    if (curveStageRef.current !== 'bending' || !activeStrokeRef.current) return;
+    shapeDirtyRef.current = true;
+    flushPendingUpdates();
+    activeStrokeRef.current = null;
+    curveStageRef.current = 'idle';
+    curveDraggingBendRef.current = false;
+    setCurveBending(false);
+    redrawCanvas();
+  }, [flushPendingUpdates, redrawCanvas]);
+
+  // Clear local in-flight stroke when leaving drawing phase
+  useEffect(() => {
+    if (state.phase !== 'drawing') {
+      activeStrokeRef.current = null;
+      curveStageRef.current = 'idle';
+      curveDraggingBendRef.current = false;
+      setCurveBending(false);
+      pendingPointsRef.current = [];
+      shapeDirtyRef.current = false;
+      if (flushTimerRef.current) {
+        window.clearTimeout(flushTimerRef.current);
+        flushTimerRef.current = null;
+      }
+    }
+  }, [state.phase]);
+
   const getNormalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
     const rect = e.currentTarget.getBoundingClientRect();
     const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
     const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
     return [Math.round(x * 10000) / 10000, Math.round(y * 10000) / 10000];
+  };
+
+  const handleSelectTool = (nextTool: DrawToolKind) => {
+    if (curveStageRef.current === 'bending') {
+      finalizePendingCurve();
+    }
+    setTool(nextTool);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -311,19 +289,62 @@ export function PictionaryBoard({
     e.currentTarget.setPointerCapture(e.pointerId);
 
     const pt = getNormalizedPoint(e);
+
+    // Step 2 of Falsolu Çizgi (curve): user presses and drags to bend the line
+    if (curveStageRef.current === 'bending' && activeStrokeRef.current) {
+      curveDraggingBendRef.current = true;
+      const active = activeStrokeRef.current;
+      const p0 = active.points[0];
+      const p2 = active.points.length >= 3 ? active.points[2] : active.points[1];
+      const cp = computeCurveControlPoint(p0, p2, pt);
+      active.points = [p0, cp, p2];
+      shapeDirtyRef.current = true;
+      redrawCanvas();
+      if (!flushTimerRef.current) {
+        flushTimerRef.current = window.setTimeout(() => flushPendingUpdates(), 45);
+      }
+      return;
+    }
+
     const strokeId = `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-    const size = eraserMode ? Math.max(20, brushSize * 2.2) : brushSize;
+
+    // Paint Bucket (Flood Fill): single instant tap!
+    if (tool === 'fill') {
+      sound.playWoodTap(520, 0.05);
+      onAction({
+        kind: 'stroke_start',
+        strokeId,
+        color: brushColor,
+        size: 1,
+        eraser: false,
+        tool: 'fill',
+        filled: true,
+        points: [pt],
+      });
+      return;
+    }
+
+    const isEraser = tool === 'eraser';
+    const size = isEraser ? Math.max(20, brushSize * 2.2) : brushSize;
+    const initialPoints: [number, number][] = isShapeTool(tool) ? [pt, pt] : [pt];
 
     const stroke: DrawStroke = {
       id: strokeId,
       color: brushColor,
       size,
-      eraser: eraserMode,
-      points: [pt],
+      eraser: isEraser,
+      tool,
+      filled: shapeFilled,
+      points: initialPoints,
     };
 
     activeStrokeRef.current = stroke;
     pendingPointsRef.current = [];
+    shapeDirtyRef.current = false;
+    if (tool === 'curve') {
+      curveStageRef.current = 'endpoints';
+      curveDraggingBendRef.current = false;
+    }
     redrawCanvas();
 
     onAction({
@@ -332,7 +353,9 @@ export function PictionaryBoard({
       color: stroke.color,
       size: stroke.size,
       eraser: stroke.eraser,
-      points: [pt],
+      tool: stroke.tool,
+      filled: stroke.filled,
+      points: initialPoints,
     });
   };
 
@@ -340,27 +363,94 @@ export function PictionaryBoard({
     const active = activeStrokeRef.current;
     if (!canDraw || !active) return;
 
-    const pt = getNormalizedPoint(e);
+    const rawPt = getNormalizedPoint(e);
+    const rect = e.currentTarget.getBoundingClientRect();
+    const aspect = rect.width / Math.max(1, rect.height);
+
+    // Bending step of Falsolu Çizgi
+    if (curveStageRef.current === 'bending') {
+      if (!curveDraggingBendRef.current) return;
+      const p0 = active.points[0];
+      const p2 = active.points.length >= 3 ? active.points[2] : active.points[1];
+      const cp = computeCurveControlPoint(p0, p2, rawPt);
+      active.points = [p0, cp, p2];
+      shapeDirtyRef.current = true;
+      redrawCanvas();
+      if (!flushTimerRef.current) {
+        flushTimerRef.current = window.setTimeout(() => flushPendingUpdates(), 45);
+      }
+      return;
+    }
+
+    const activeTool = active.tool ?? (active.eraser ? 'eraser' : 'freehand');
+
+    // Dragging endpoints for straight line, curve step 1, rect, circle, triangle
+    if (isShapeTool(activeTool)) {
+      const snapped = constrainShapePoint(active.points[0], rawPt, activeTool, e.shiftKey, aspect);
+      active.points = [active.points[0], snapped];
+      shapeDirtyRef.current = true;
+      redrawCanvas();
+      if (!flushTimerRef.current) {
+        flushTimerRef.current = window.setTimeout(() => flushPendingUpdates(), 45);
+      }
+      return;
+    }
+
+    // Freehand / Eraser
     const last = active.points[active.points.length - 1];
     if (last) {
-      const dist = Math.hypot(pt[0] - last[0], pt[1] - last[1]);
+      const dist = Math.hypot(rawPt[0] - last[0], rawPt[1] - last[1]);
       if (dist < 0.003) return;
     }
 
-    active.points.push(pt);
-    pendingPointsRef.current.push(pt);
+    active.points.push(rawPt);
+    pendingPointsRef.current.push(rawPt);
     redrawCanvas();
 
     if (!flushTimerRef.current) {
       flushTimerRef.current = window.setTimeout(() => {
-        flushPendingPoints();
+        flushPendingUpdates();
       }, 45);
     }
   };
 
   const finishStroke = () => {
-    if (!activeStrokeRef.current) return;
-    flushPendingPoints();
+    const active = activeStrokeRef.current;
+    if (!active) return;
+
+    // Step 1 -> Step 2 transition for Falsolu Çizgi
+    if (curveStageRef.current === 'endpoints') {
+      const p0 = active.points[0];
+      const p1 = active.points[active.points.length - 1];
+      const dist = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
+      if (dist < 0.015) {
+        // Tiny accidental tap: finish immediately
+        flushPendingUpdates();
+        activeStrokeRef.current = null;
+        curveStageRef.current = 'idle';
+        setCurveBending(false);
+        redrawCanvas();
+        return;
+      }
+      const mid: [number, number] = [(p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2];
+      active.points = [p0, mid, p1];
+      shapeDirtyRef.current = true;
+      flushPendingUpdates();
+      curveStageRef.current = 'bending';
+      curveDraggingBendRef.current = false;
+      setCurveBending(true);
+      redrawCanvas();
+      return;
+    }
+
+    // Step 2 completion for Falsolu Çizgi
+    if (curveStageRef.current === 'bending') {
+      if (!curveDraggingBendRef.current) return;
+      finalizePendingCurve();
+      return;
+    }
+
+    flushPendingUpdates();
     activeStrokeRef.current = null;
     redrawCanvas();
   };
@@ -514,12 +604,28 @@ export function PictionaryBoard({
                 onPointerCancel={finishStroke}
                 className={`block w-full h-full touch-none select-none ${
                   canDraw
-                    ? eraserMode
+                    ? tool === 'eraser'
                       ? 'cursor-cell'
+                      : tool === 'fill'
+                      ? 'cursor-pointer'
                       : 'cursor-crosshair'
                     : 'cursor-default'
                 }`}
               />
+
+              {/* Step-2 Falsolu Çizgi (Curve) Bending Guide Banner */}
+              {canDraw && curveBending && (
+                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1.5 rounded-xl bg-[#1c120c]/95 border border-amber-400/50 text-[11px] font-semibold text-amber-100 shadow-lg whitespace-nowrap">
+                  <span>Falso ver: çizgiyi çekip eğ</span>
+                  <button
+                    type="button"
+                    onClick={finalizePendingCurve}
+                    className="px-2 py-0.5 rounded-md bg-amber-500 hover:bg-amber-400 text-[#180f0a] font-bold"
+                  >
+                    Sabitle
+                  </button>
+                </div>
+              )}
 
               {/* Invisible Ink Active Indicator for Drawer */}
               {hideStrokesForDrawer && (
@@ -591,101 +697,34 @@ export function PictionaryBoard({
 
           {/* Drawing Toolbar (visible to active drawer during drawing phase) */}
           {canDraw && (
-            <div className="bg-[#1e130c] border border-amber-200/15 rounded-2xl mland:rounded-xl px-3 py-2.5 mland:px-2 mland:py-1 flex flex-wrap mland:flex-nowrap mland:overflow-x-auto cafe-scroll items-center justify-between gap-2.5 mland:gap-1.5 shrink-0">
-              {/* 10 Color Swatches */}
-              <div className="flex flex-wrap mland:flex-nowrap items-center gap-1.5 mland:gap-1 shrink-0">
-                {PALETTE.map((item) => {
-                  const selected = !eraserMode && brushColor === item.color;
-                  return (
-                    <button
-                      key={item.color}
-                      type="button"
-                      title={item.label}
-                      aria-label={item.label}
-                      onClick={() => {
-                        setEraserMode(false);
-                        setBrushColor(item.color);
-                      }}
-                      className={`w-6 h-6 sm:w-7 sm:h-7 mland:w-5 mland:h-5 rounded-full border-2 transition-transform shrink-0 ${
-                        selected
-                          ? 'border-amber-300 scale-115 shadow-md'
-                          : 'border-amber-100/20 hover:scale-105'
-                      }`}
-                      style={{ backgroundColor: item.color }}
-                    />
-                  );
-                })}
-              </div>
-
-              {/* Brush Sizes + Eraser + Undo + Clear */}
-              <div className="flex flex-wrap mland:flex-nowrap items-center gap-1.5 mland:gap-1 shrink-0">
-                <div className="flex items-center gap-1 p-1 mland:p-0.5 rounded-xl bg-[#130c08] border border-amber-200/10">
-                  {BRUSH_SIZES.map((b) => (
-                    <button
-                      key={b.size}
-                      type="button"
-                      title={b.label}
-                      onClick={() => setBrushSize(b.size)}
-                      className={`w-7 h-7 mland:w-6 mland:h-6 rounded-lg flex items-center justify-center transition-colors ${
-                        brushSize === b.size
-                          ? 'bg-amber-600 text-[#180f0a]'
-                          : 'text-amber-100/75 hover:bg-[#2a1a10]'
-                      }`}
-                    >
-                      <span
-                        className={`${b.dotClass} rounded-full ${
-                          brushSize === b.size ? 'bg-[#180f0a]' : 'bg-amber-100'
-                        }`}
-                      />
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.playWoodTap(380, 0.05);
-                    setEraserMode((v) => !v);
-                  }}
-                  className={`flex items-center gap-1 px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-xl mland:rounded-lg border text-xs mland:text-[11px] font-semibold transition-colors whitespace-nowrap ${
-                    eraserMode
-                      ? 'bg-amber-500 text-[#180f0a] border-amber-300'
-                      : 'bg-[#2a1a10] text-amber-100 border-amber-200/15 hover:bg-[#3a2417]'
-                  }`}
-                >
-                  <Eraser className="w-3.5 h-3.5" />
-                  <span className="mland:hidden">Silgi</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={state.strokes.length === 0}
-                  onClick={() => {
-                    sound.playWoodTap(320, 0.05);
-                    onAction({ kind: 'undo' });
-                  }}
-                  title="Geri Al"
-                  className="flex items-center gap-1 px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-xl mland:rounded-lg bg-[#2a1a10] hover:bg-[#3a2417] disabled:opacity-40 border border-amber-200/15 text-xs mland:text-[11px] font-semibold text-amber-100 transition-colors whitespace-nowrap"
-                >
-                  <Undo2 className="w-3.5 h-3.5" />
-                  <span className="mland:hidden">Geri Al</span>
-                </button>
-
-                <button
-                  type="button"
-                  disabled={state.strokes.length === 0}
-                  onClick={() => {
-                    sound.playWoodTap(260, 0.06);
-                    onAction({ kind: 'clear' });
-                  }}
-                  title="Temizle"
-                  className="flex items-center gap-1 px-2.5 py-1.5 mland:px-2 mland:py-1 rounded-xl mland:rounded-lg bg-[#341914] hover:bg-red-900/60 disabled:opacity-40 border border-red-400/20 text-xs mland:text-[11px] font-semibold text-red-100 transition-colors whitespace-nowrap"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span className="mland:hidden">Temizle</span>
-                </button>
-              </div>
-            </div>
+            <DrawingToolbar
+              tool={tool}
+              color={brushColor}
+              brushSize={brushSize}
+              shapeFilled={shapeFilled}
+              canUndo={state.strokes.length > 0 || curveBending}
+              canClear={state.strokes.length > 0 || curveBending}
+              onSelectTool={handleSelectTool}
+              onSelectColor={setBrushColor}
+              onSelectBrushSize={setBrushSize}
+              onToggleShapeFilled={() => setShapeFilled((v) => !v)}
+              onUndo={() => {
+                if (curveStageRef.current === 'bending') {
+                  activeStrokeRef.current = null;
+                  curveStageRef.current = 'idle';
+                  curveDraggingBendRef.current = false;
+                  setCurveBending(false);
+                }
+                onAction({ kind: 'undo' });
+              }}
+              onClear={() => {
+                activeStrokeRef.current = null;
+                curveStageRef.current = 'idle';
+                curveDraggingBendRef.current = false;
+                setCurveBending(false);
+                onAction({ kind: 'clear' });
+              }}
+            />
           )}
         </div>
 

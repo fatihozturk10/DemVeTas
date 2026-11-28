@@ -3,12 +3,18 @@ import {
   type PictionaryCategory,
   type PictionaryOptions,
 } from './types.ts';
+import {
+  sanitizeDrawTool,
+  type DrawToolKind,
+} from './drawingTools.ts';
 
 export interface DrawStroke {
   id: string;
   color: string;
   size: number; // normalized relative to 1000px canvas width
   eraser: boolean;
+  tool?: DrawToolKind;
+  filled?: boolean;
   points: [number, number][]; // normalized [0..1, 0..1]
 }
 
@@ -544,7 +550,13 @@ export function applyPictionaryAction(
   }
 
   // Drawing mutations (drawer-only)
-  if (kind === 'stroke_start' || kind === 'stroke_append' || kind === 'undo' || kind === 'clear') {
+  if (
+    kind === 'stroke_start' ||
+    kind === 'stroke_append' ||
+    kind === 'stroke_update' ||
+    kind === 'undo' ||
+    kind === 'clear'
+  ) {
     if (state.phase !== 'drawing') {
       return { state };
     }
@@ -572,14 +584,16 @@ export function applyPictionaryAction(
         typeof action.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(action.color)
           ? action.color
           : '#1c1917';
-      const size = Math.max(2, Math.min(48, Number(action.size) || 6));
+      const size = Math.max(1, Math.min(64, Number(action.size) || 6));
       const eraser = Boolean(action.eraser);
+      const tool = sanitizeDrawTool(action.tool, eraser);
+      const filled = Boolean(action.filled);
       const points = sanitizePoints(action.points);
       if (points.length === 0) return { state };
 
       const nextStrokes = [
         ...state.strokes.slice(-240),
-        { id: strokeId, color, size, eraser, points },
+        { id: strokeId, color, size, eraser: eraser || tool === 'eraser', tool, filled, points },
       ];
       return { state: { ...state, strokes: nextStrokes } };
     }
@@ -593,6 +607,17 @@ export function applyPictionaryAction(
       const merged = [...existing.points, ...extraPoints].slice(0, 900);
       const nextStrokes = [...state.strokes];
       nextStrokes[idx] = { ...existing, points: merged };
+      return { state: { ...state, strokes: nextStrokes } };
+    }
+
+    if (kind === 'stroke_update') {
+      const nextPoints = sanitizePoints(action.points);
+      if (nextPoints.length === 0) return { state };
+      const idx = state.strokes.findIndex((s) => s.id === strokeId);
+      if (idx === -1) return { state };
+      const existing = state.strokes[idx];
+      const nextStrokes = [...state.strokes];
+      nextStrokes[idx] = { ...existing, points: nextPoints.slice(0, 12) };
       return { state: { ...state, strokes: nextStrokes } };
     }
   }

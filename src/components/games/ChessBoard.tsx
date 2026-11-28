@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Flag, RotateCcw } from 'lucide-react';
+import { Eye, Flag, RotateCcw } from 'lucide-react';
 import {
   getLegalChessMoves,
   type ChessPieceType,
@@ -336,7 +336,12 @@ export function ChessBoard({
 
         {/* Controls */}
         <div className="flex items-center gap-2">
-          {state.winner ? (
+          {mySeat === null && !practiceMode ? (
+            <div className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 mland:py-1.5 rounded-lg bg-[#261810] border border-amber-200/10 text-xs text-amber-200/80">
+              <Eye className="w-3.5 h-3.5 text-amber-400" />
+              Seyirci Modu
+            </div>
+          ) : state.winner ? (
             <button
               type="button"
               onClick={onRematch}

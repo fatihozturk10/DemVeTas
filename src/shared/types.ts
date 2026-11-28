@@ -8,6 +8,24 @@ export type GameType =
   | 'pictionary'
   | 'dice';
 
+export type BoardGameType = 'chess' | 'turkish_checkers' | 'battleship';
+
+export const BOARD_GAME_LABELS: Record<BoardGameType, string> = {
+  chess: 'Satranç',
+  turkish_checkers: 'Türk Daması',
+  battleship: 'Amiral Battı',
+};
+
+export interface BattleshipOptions {
+  extraTurnOnHit: boolean; // İsabet edince tekrar atış hakkı
+  noTouch: boolean; // Gemiler birbirine köşeden/kenardan değemesin
+}
+
+export const DEFAULT_BATTLESHIP_OPTIONS: BattleshipOptions = {
+  extraTurnOnHit: true,
+  noTouch: false,
+};
+
 export type PictionaryCategory = 'all' | 'daily' | 'animals' | 'food' | 'places';
 
 export const PICTIONARY_CATEGORY_LABELS: Record<PictionaryCategory, string> = {
@@ -168,6 +186,79 @@ export const DEFAULT_REVERSI_OPTIONS: ReversiOptions = {
 
 export type DrinkType = 'none' | 'tea' | 'coffee';
 
+export type CafeTrackId = 'lo_fi' | 'hicaz' | 'jazz' | 'rain';
+
+export interface CafeTrackDef {
+  id: CafeTrackId;
+  title: string;
+  subtitle: string;
+  mood: string;
+}
+
+export const CAFE_TRACKS: CafeTrackDef[] = [
+  {
+    id: 'lo_fi',
+    title: 'Gece Demliği',
+    subtitle: 'Sıcak Lo-Fi & Plak Çıtırtısı',
+    mood: 'Rahatlatıcı',
+  },
+  {
+    id: 'hicaz',
+    title: 'İstanbul Akşamı',
+    subtitle: 'Hicaz Makamı · Ud & Bendir',
+    mood: 'Nostaljik',
+  },
+  {
+    id: 'jazz',
+    title: 'Kadife Caz',
+    subtitle: 'Kafe Piyano & Kontrbas',
+    mood: 'Akustik',
+  },
+  {
+    id: 'rain',
+    title: 'Yağmurlu Cam',
+    subtitle: 'Hafif Yağmur & Sıcak Kafe Ortamı',
+    mood: 'Ortam Sesi',
+  },
+];
+
+export interface RoomMusicState {
+  playing: boolean;
+  trackId: CafeTrackId;
+  updatedBy: string | null;
+}
+
+export type CafeEmoteId =
+  | 'clap'
+  | 'tea'
+  | 'laugh'
+  | 'fire'
+  | 'sweat'
+  | 'mindblown'
+  | 'gg'
+  | 'love'
+  | 'think'
+  | 'cry';
+
+export interface CafeEmoteDef {
+  id: CafeEmoteId;
+  emoji: string;
+  label: string;
+}
+
+export const CAFE_EMOTES: CafeEmoteDef[] = [
+  { id: 'clap', emoji: '👏', label: 'Alkış' },
+  { id: 'tea', emoji: '🫖', label: 'Çaylar Benden' },
+  { id: 'laugh', emoji: '😂', label: 'Kahkaha' },
+  { id: 'fire', emoji: '🔥', label: 'Alev Aldı' },
+  { id: 'sweat', emoji: '😅', label: 'Eyvah!' },
+  { id: 'mindblown', emoji: '🤯', label: 'Yok Artık' },
+  { id: 'gg', emoji: '🤝', label: 'Eline Sağlık' },
+  { id: 'love', emoji: '❤️', label: 'Harika' },
+  { id: 'think', emoji: '🤔', label: 'Düşünüyor' },
+  { id: 'cry', emoji: '😭', label: 'Yandım' },
+];
+
 export type AvatarAccessory = 'none' | 'glasses' | 'sunglasses' | 'beanie' | 'cap' | 'scarf';
 export type AvatarFacialHair = 'none' | 'mustache' | 'beard';
 
@@ -191,8 +282,11 @@ export interface CafePlayer {
   drink: DrinkType;
   seatedTableId: string | null;
   seatIndex: number | null;
+  spectatingTableId?: string | null;
   chatText: string | null;
   chatAt: number;
+  emoteId?: CafeEmoteId | null;
+  emoteAt?: number;
 }
 
 export interface SeatDef {
@@ -229,8 +323,11 @@ export interface TableSession {
   gameType: GameType;
   seats: (string | null)[];
   readyPlayerIds: string[];
+  spectatorIds?: string[];
   status: 'open' | 'playing' | 'finished';
   practiceMode: boolean;
+  boardGame?: BoardGameType;
+  battleshipOptions?: BattleshipOptions;
   okeyOptions?: Okey101Options;
   cardGame?: CardGameType;
   pistiOptions?: PistiOptions;
@@ -251,6 +348,7 @@ export interface RoomSnapshot {
   roomCode: string;
   players: CafePlayer[];
   tables: Record<string, TableSession>;
+  music?: RoomMusicState;
 }
 
 // Logical cafe world dimensions
@@ -270,11 +368,24 @@ export const TEA_BAR_INTERACT_POINT = {
   radius: 105,
 };
 
+export const JUKEBOX_RECT: ObstacleRect = {
+  x: 774,
+  y: 86,
+  w: 96,
+  h: 48,
+};
+
+export const JUKEBOX_INTERACT_POINT = {
+  x: 822,
+  y: 162,
+  radius: 92,
+};
+
 export const CAFE_TABLES: CafeTableDef[] = [
   {
     id: 'table-chess-1',
-    name: 'Satranç Masası',
-    subtitle: '2 Kişilik · Klasik',
+    name: 'Klasik Oyun Masası',
+    subtitle: '2 Kişilik · Satranç, Türk Daması & Amiral Battı',
     gameType: 'chess',
     x: 280,
     y: 440,
@@ -424,6 +535,8 @@ export const CAFE_OBSTACLES: ObstacleRect[] = [
   TEA_BAR_RECT,
   // Bookshelf along top-center
   { x: 520, y: 86, w: 220, h: 42 },
+  // Vintage vinyl turntable & speaker stand
+  JUKEBOX_RECT,
   // Potted plants
   { x: 46, y: 102, w: 48, h: 48 },
   { x: 1264, y: 102, w: 48, h: 48 },
@@ -507,8 +620,17 @@ export type ClientMessage =
       text: string;
     }
   | {
+      type: 'player:emote';
+      emoteId: CafeEmoteId;
+    }
+  | {
       type: 'player:drink';
       drink: DrinkType;
+    }
+  | {
+      type: 'room:music';
+      playing?: boolean;
+      trackId?: CafeTrackId;
     }
   | {
       type: 'table:sit';
@@ -517,6 +639,13 @@ export type ClientMessage =
     }
   | {
       type: 'table:leave';
+    }
+  | {
+      type: 'table:spectate';
+      tableId: string;
+    }
+  | {
+      type: 'table:stop_spectate';
     }
   | {
       type: 'table:ready';
@@ -530,6 +659,8 @@ export type ClientMessage =
     }
   | {
       type: 'table:update_options';
+      boardGame?: BoardGameType;
+      battleshipOptions?: Partial<BattleshipOptions>;
       options?: Partial<Okey101Options>;
       cardGame?: CardGameType;
       pistiOptions?: Partial<PistiOptions>;
@@ -590,6 +721,16 @@ export type ServerMessage =
   | {
       type: 'table:updated';
       table: TableSession;
+    }
+  | {
+      type: 'room:music';
+      music: RoomMusicState;
+    }
+  | {
+      type: 'player:emote';
+      playerId: string;
+      emoteId: CafeEmoteId;
+      at: number;
     }
   | {
       type: 'toast';

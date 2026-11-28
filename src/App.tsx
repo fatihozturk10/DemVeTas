@@ -3,10 +3,33 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { useEffect, useState } from 'react';
 import { useCafeSocket } from './hooks/useCafeSocket';
 import { TitleScreen } from './components/TitleScreen';
 import { CafeWorld } from './components/CafeWorld';
 import { TableModal } from './components/TableModal';
+import { cafeMusic } from './game/cafeMusic';
+
+function readStoredVolume(): number {
+  try {
+    const raw = window.localStorage.getItem('demtas_music_vol');
+    if (raw !== null) {
+      const n = Number(raw);
+      if (Number.isFinite(n) && n >= 0 && n <= 1) return n;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 0.45;
+}
+
+function readStoredMusicMuted(): boolean {
+  try {
+    return window.localStorage.getItem('demtas_music_muted') === '1';
+  } catch {
+    return false;
+  }
+}
 
 export default function App() {
   const {
@@ -17,8 +40,12 @@ export default function App() {
     sendMove,
     sendChat,
     sendDrink,
+    sendEmote,
+    setRoomMusic,
     sitAtTable,
     leaveTable,
+    spectateTable,
+    stopSpectating,
     toggleReady,
     startPractice,
     sendTableAction,
@@ -27,12 +54,65 @@ export default function App() {
     returnToTableLobby,
   } = useCafeSocket();
 
+  const [musicVolume, setMusicVolumeState] = useState<number>(readStoredVolume);
+  const [musicLocalMuted, setMusicLocalMutedState] = useState<boolean>(readStoredMusicMuted);
+
   const inRoom = Boolean(state.roomCode && state.playerId);
   const localPlayer = state.playerId ? state.players[state.playerId] : null;
+  const activeTableId = localPlayer?.seatedTableId ?? localPlayer?.spectatingTableId ?? null;
   const activeTable =
-    localPlayer?.seatedTableId && state.tables[localPlayer.seatedTableId]
-      ? state.tables[localPlayer.seatedTableId]
-      : null;
+    activeTableId && state.tables[activeTableId] ? state.tables[activeTableId] : null;
+  const isSpectator = Boolean(
+    activeTable &&
+      localPlayer &&
+      localPlayer.seatedTableId !== activeTable.tableId &&
+      localPlayer.spectatingTableId === activeTable.tableId
+  );
+
+  const handleSetMusicVolume = (vol: number) => {
+    const clamped = Math.max(0, Math.min(1, vol));
+    setMusicVolumeState(clamped);
+    try {
+      window.localStorage.setItem('demtas_music_vol', String(clamped));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleToggleMusicLocalMute = () => {
+    setMusicLocalMutedState((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('demtas_music_muted', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    cafeMusic.setVolume(musicVolume);
+  }, [musicVolume]);
+
+  useEffect(() => {
+    cafeMusic.setLocalMuted(musicLocalMuted);
+  }, [musicLocalMuted]);
+
+  useEffect(() => {
+    cafeMusic.sync(state.music.trackId, inRoom && state.music.playing);
+  }, [inRoom, state.music.trackId, state.music.playing]);
+
+  useEffect(() => {
+    const unlock = () => cafeMusic.unlock();
+    window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('keydown', unlock, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+      cafeMusic.stop();
+    };
+  }, []);
 
   return (
     <main className="relative w-full h-full overflow-hidden bg-[#16100c] text-[#f5ece1]">
@@ -50,8 +130,16 @@ export default function App() {
             localPlayerId={state.playerId}
             players={state.players}
             tables={state.tables}
+            music={state.music}
+            musicVolume={musicVolume}
+            musicLocalMuted={musicLocalMuted}
+            onSetMusic={setRoomMusic}
+            onSetMusicVolume={handleSetMusicVolume}
+            onToggleMusicLocalMute={handleToggleMusicLocalMute}
+            onSendEmote={sendEmote}
             onMove={sendMove}
             onSitAtTable={sitAtTable}
+            onSpectateTable={spectateTable}
             onOrderDrink={sendDrink}
             onSendChat={sendChat}
             onLeaveRoom={leaveRoom}
@@ -63,7 +151,18 @@ export default function App() {
               table={activeTable}
               localPlayer={localPlayer}
               players={state.players}
+              isSpectator={isSpectator}
+              music={state.music}
+              musicVolume={musicVolume}
+              musicLocalMuted={musicLocalMuted}
+              recentEmotes={state.recentEmotes}
+              onSetMusic={setRoomMusic}
+              onSetMusicVolume={handleSetMusicVolume}
+              onToggleMusicLocalMute={handleToggleMusicLocalMute}
+              onSendEmote={sendEmote}
               onLeaveTable={leaveTable}
+              onStopSpectating={stopSpectating}
+              onSitAtTable={sitAtTable}
               onToggleReady={toggleReady}
               onStartPractice={startPractice}
               onTableAction={sendTableAction}

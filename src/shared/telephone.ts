@@ -1,10 +1,13 @@
 import { DEFAULT_TELEPHONE_OPTIONS, type TelephoneOptions } from './types.ts';
+import { sanitizeDrawTool, type DrawToolKind } from './drawingTools.ts';
 
 export interface TelephoneStroke {
   id: string;
   color: string;
   size: number;
   eraser?: boolean;
+  tool?: DrawToolKind;
+  filled?: boolean;
   points: [number, number][];
 }
 
@@ -31,6 +34,7 @@ export interface TelephoneFullState {
   phase: TelephonePhase;
   currentStep: number; // 0 .. totalSteps - 1
   totalSteps: number;
+  routing: number[][]; // routing[step][playerIdx] = albumIdx (randomized Latin square per game)
   albums: TelephoneAlbum[]; // indexed 0..activeSeats.length-1 matching activeSeats order
   submittedSeats: number[];
   draftTexts: Record<number, string>;
@@ -113,7 +117,52 @@ export function getTelephoneStepKind(step: number): TelephoneStepKind {
   return step % 2 === 1 ? 'draw' : 'guess';
 }
 
-function getAlbumIndexForSeat(seatIndexInActive: number, step: number, count: number): number {
+function shuffleArray<T>(arr: T[]): T[] {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+/**
+ * Generates a uniformly randomized N×N Latin-square passing schedule:
+ * - Step 0: every player writes the opening prompt of their own album (routing[0][p] = p).
+ * - Steps 1..N-1: every player touches every other album exactly once, in a random ring & shift order,
+ *   so player 1's prompt has equal probability of going to any other player each game.
+ */
+function buildRandomTelephoneRouting(count: number): number[][] {
+  const identity = Array.from({ length: count }, (_, i) => i);
+  const perm = shuffleArray(identity);
+  const pos = new Array<number>(count);
+  for (let idx = 0; idx < count; idx++) {
+    pos[perm[idx]] = idx;
+  }
+
+  const shifts = shuffleArray(Array.from({ length: Math.max(0, count - 1) }, (_, i) => i + 1));
+  const routing: number[][] = [identity];
+
+  for (let step = 1; step < count; step++) {
+    const shift = shifts[step - 1];
+    const row = new Array<number>(count);
+    for (let p = 0; p < count; p++) {
+      row[p] = perm[(pos[p] + shift) % count];
+    }
+    routing.push(row);
+  }
+
+  return routing;
+}
+
+function getAlbumIndexForSeat(
+  state: TelephoneFullState,
+  seatIndexInActive: number,
+  step: number
+): number {
+  const mapped = state.routing?.[step]?.[seatIndexInActive];
+  if (typeof mapped === 'number') return mapped;
+  const count = state.activeSeats.length;
   return (seatIndexInActive - (step % count) + count) % count;
 }
 
@@ -153,12 +202,15 @@ function sanitizeStrokes(raw: unknown): TelephoneStroke[] {
       typeof s.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.color)
         ? s.color
         : '#1c1917';
-    const size = Math.max(2, Math.min(28, Number(s.size) || 8));
+    const size = Math.max(1, Math.min(64, Number(s.size) || 8));
+    const tool = sanitizeDrawTool(s.tool, Boolean(s.eraser));
     out.push({
       id: typeof s.id === 'string' ? s.id.slice(0, 40) : `st-${out.length}`,
       color,
       size,
-      eraser: Boolean(s.eraser),
+      eraser: Boolean(s.eraser) || tool === 'eraser',
+      tool,
+      filled: Boolean(s.filled),
       points,
     });
   }
@@ -195,6 +247,7 @@ export function createInitialTelephoneState(
   // For N >= 3: N steps so every player touches each album once (Prompt -> Draw -> Guess -> ...)
   // For N == 2: 2 steps (Prompt -> Draw) so neither player sees their own prompt back
   const totalSteps = seats.length;
+  const routing = buildRandomTelephoneRouting(seats.length);
   const nowMs = Date.now();
 
   return {
@@ -203,6 +256,7 @@ export function createInitialTelephoneState(
     phase: 'playing',
     currentStep: 0,
     totalSteps,
+    routing,
     albums: seats.map((ownerSeat) => ({
       ownerSeat,
       entries: [],
@@ -230,7 +284,7 @@ function finalizeStepAndAdvance(state: TelephoneFullState, nowMs: number): Telep
 
   for (let pIdx = 0; pIdx < count; pIdx++) {
     const seat = state.activeSeats[pIdx];
-    const albumIdx = getAlbumIndexForSeat(pIdx, step, count);
+    const albumIdx = getAlbumIndexForSeat(state, pIdx, step);
     const album = nextAlbums[albumIdx];
     if (!album) continue;
 
@@ -313,7 +367,7 @@ export function projectTelephoneState(
   if (full.phase === 'playing' && effectiveSeat !== null) {
     const pIdx = full.activeSeats.indexOf(effectiveSeat);
     if (pIdx >= 0) {
-      const albumIdx = getAlbumIndexForSeat(pIdx, full.currentStep, full.activeSeats.length);
+      const albumIdx = getAlbumIndexForSeat(full, pIdx, full.currentStep);
       const album = full.albums[albumIdx];
       const prevEntry = album?.entries.find((e) => e.step === full.currentStep - 1);
       const myEntry = album?.entries.find((e) => e.step === full.currentStep);
@@ -394,7 +448,7 @@ export function applyTelephoneAction(
     }
 
     const stepKind = getTelephoneStepKind(state.currentStep);
-    const albumIdx = getAlbumIndexForSeat(pIdx, state.currentStep, state.activeSeats.length);
+    const albumIdx = getAlbumIndexForSeat(state, pIdx, state.currentStep);
 
     if (kind === 'save_draft_text') {
       if (stepKind === 'draw') return { state };
@@ -508,7 +562,7 @@ export function applyTelephoneAction(
       if (!state.submittedSeats.includes(actorSeat)) return { state };
       const pActorIdx = state.activeSeats.indexOf(actorSeat);
       if (pActorIdx === -1) return { state };
-      const actorAlbumIdx = getAlbumIndexForSeat(pActorIdx, state.currentStep, state.activeSeats.length);
+      const actorAlbumIdx = getAlbumIndexForSeat(state, pActorIdx, state.currentStep);
       const nextAlbums = state.albums.map((a, idx) => {
         if (idx !== actorAlbumIdx) return a;
         return {

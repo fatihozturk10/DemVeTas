@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { Check, Copy, EyeOff, LogOut, MessageSquare, Play, SlidersHorizontal, Users } from 'lucide-react';
+import { Check, Copy, Disc3, Eye, EyeOff, LogOut, MessageSquare, Play, SlidersHorizontal, Smile, UserPlus, Users } from 'lucide-react';
 import {
+  BOARD_GAME_LABELS,
   CAFE_TABLES,
   CARD_GAME_LABELS,
+  DEFAULT_BATTLESHIP_OPTIONS,
   DEFAULT_DOST_KAZIGI_OPTIONS,
   DEFAULT_EXQUISITE_CORPSE_OPTIONS,
   DEFAULT_FAKE_ARTIST_OPTIONS,
@@ -18,7 +20,11 @@ import {
   GAME_LABELS,
   PICTIONARY_CATEGORY_LABELS,
   QUICK_CHAT_PHRASES,
+  type BattleshipOptions,
+  type BoardGameType,
+  type CafeEmoteId,
   type CafePlayer,
+  type CafeTrackId,
   type CardGameType,
   type DiceGameType,
   type DostKazigiOptions,
@@ -31,11 +37,14 @@ import {
   type PictionaryOptions,
   type PistiOptions,
   type ReversiOptions,
+  type RoomMusicState,
   type ScribbleArtOptions,
   type TableSession,
   type TelephoneOptions,
 } from '../shared/types';
 import type { ChessState } from '../shared/chess';
+import type { TurkishCheckersState } from '../shared/turkishCheckers';
+import type { BattleshipClientState } from '../shared/battleship';
 import type { TavlaState } from '../shared/tavla';
 import type { MangalaState } from '../shared/mangala';
 import type { ReversiState } from '../shared/reversi';
@@ -49,6 +58,8 @@ import type { ExquisiteCorpseClientState } from '../shared/exquisiteCorpse';
 import type { ScribbleArtClientState } from '../shared/scribbleArt';
 import type { FarkleState } from '../shared/farkle';
 import { ChessBoard } from './games/ChessBoard';
+import { TurkishCheckersBoard } from './games/TurkishCheckersBoard';
+import { BattleshipBoard } from './games/BattleshipBoard';
 import { TavlaBoard } from './games/TavlaBoard';
 import { MangalaBoard } from './games/MangalaBoard';
 import { ReversiBoard } from './games/ReversiBoard';
@@ -62,17 +73,32 @@ import { ExquisiteCorpseBoard } from './games/ExquisiteCorpseBoard';
 import { ScribbleArtBoard } from './games/ScribbleArtBoard';
 import { FarkleBoard } from './games/FarkleBoard';
 import { sound } from '../game/sound';
+import { MusicPlayerPopover } from './MusicPlayerPopover';
+import { EmotePicker, TableEmoteOverlay, type EmoteEvent } from './EmotePicker';
 
 interface TableModalProps {
   roomCode: string;
   table: TableSession;
   localPlayer: CafePlayer;
   players: Record<string, CafePlayer>;
+  isSpectator: boolean;
+  music: RoomMusicState;
+  musicVolume: number;
+  musicLocalMuted: boolean;
+  recentEmotes: EmoteEvent[];
+  onSetMusic: (payload: { playing?: boolean; trackId?: CafeTrackId }) => void;
+  onSetMusicVolume: (vol: number) => void;
+  onToggleMusicLocalMute: () => void;
+  onSendEmote: (emoteId: CafeEmoteId) => void;
   onLeaveTable: () => void;
+  onStopSpectating: () => void;
+  onSitAtTable: (tableId: string) => void;
   onToggleReady: () => void;
   onStartPractice: () => void;
   onTableAction: (action: Record<string, unknown>) => void;
   onUpdateOptions: (payload: {
+    boardGame?: BoardGameType;
+    battleshipOptions?: Partial<BattleshipOptions>;
     options?: Partial<Okey101Options>;
     cardGame?: CardGameType;
     pistiOptions?: Partial<PistiOptions>;
@@ -97,7 +123,18 @@ export function TableModal({
   table,
   localPlayer,
   players,
+  isSpectator,
+  music,
+  musicVolume,
+  musicLocalMuted,
+  recentEmotes,
+  onSetMusic,
+  onSetMusicVolume,
+  onToggleMusicLocalMute,
+  onSendEmote,
   onLeaveTable,
+  onStopSpectating,
+  onSitAtTable,
   onToggleReady,
   onStartPractice,
   onTableAction,
@@ -107,16 +144,29 @@ export function TableModal({
   onSendChat,
 }: TableModalProps) {
   const [copied, setCopied] = useState(false);
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [emoteOpen, setEmoteOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
 
   const def = CAFE_TABLES.find((t) => t.id === table.tableId);
   if (!def) return null;
 
-  const mySeat = table.seats.indexOf(localPlayer.id);
+  const mySeat = isSpectator ? -1 : table.seats.indexOf(localPlayer.id);
+  const effectiveSeat = !isSpectator && mySeat >= 0 ? mySeat : null;
+  const effectivePractice = !isSpectator && table.practiceMode;
   const seatNames = table.seats.map((pid) => (pid ? players[pid]?.name ?? 'Oyuncu' : null));
   const seatedCount = table.seats.filter(Boolean).length;
-  const isReady = table.readyPlayerIds.includes(localPlayer.id);
+  const isReady = !isSpectator && table.readyPlayerIds.includes(localPlayer.id);
+  const spectatorIds = table.spectatorIds ?? [];
+  const hasOpenSeat = table.seats.some((s) => s === null);
+  const canSitNow = isSpectator && hasOpenSeat && (table.status === 'open' || table.practiceMode);
+
+  const noop = () => {};
+  const safeAction = isSpectator ? noop : onTableAction;
+  const safeRematch = isSpectator ? noop : onRematch;
+  const safeReturnLobby = isSpectator ? noop : onReturnToLobby;
+  const safeUpdateOptions = isSpectator ? noop : onUpdateOptions;
 
   const copyCode = async () => {
     try {
@@ -137,11 +187,28 @@ export function TableModal({
     setChatOpen(false);
   };
 
-  // Recent chat messages from players at this table
+  // Recent chat messages from seated players & spectators at this table
   const now = Date.now();
-  const tableBubbles = table.seats
-    .map((pid) => (pid ? players[pid] : null))
+  const participantIds = Array.from(
+    new Set([
+      ...table.seats.filter((pid): pid is string => Boolean(pid)),
+      ...spectatorIds,
+    ])
+  );
+  const tableBubbles = participantIds
+    .map((pid) => players[pid] ?? null)
     .filter((p): p is CafePlayer => Boolean(p && p.chatText && now - p.chatAt < 6500));
+
+  const activeGameSubtitle =
+    table.gameType === 'chess'
+      ? BOARD_GAME_LABELS[table.boardGame ?? 'chess']
+      : table.gameType === 'cards'
+      ? CARD_GAME_LABELS[table.cardGame ?? 'pisti']
+      : table.gameType === 'pictionary'
+      ? DRAWING_GAME_LABELS[table.drawingGame ?? 'pictionary']
+      : table.gameType === 'dice'
+      ? DICE_GAME_LABELS[table.diceGame ?? 'farkle']
+      : GAME_LABELS[table.gameType];
 
   return (
     <div className="fixed inset-0 z-40 bg-[#120b07]/95 flex flex-col overflow-hidden">
@@ -152,39 +219,133 @@ export function TableModal({
             {def.name}
           </h2>
           <span className="hidden sm:inline mland:text-[11px] text-xs text-amber-200/55 whitespace-nowrap">
-            · {table.gameType === 'cards'
-              ? CARD_GAME_LABELS[table.cardGame ?? 'pisti']
-              : table.gameType === 'pictionary'
-              ? DRAWING_GAME_LABELS[table.drawingGame ?? 'pictionary']
-              : table.gameType === 'dice'
-              ? DICE_GAME_LABELS[table.diceGame ?? 'farkle']
-              : GAME_LABELS[table.gameType]}
+            · {activeGameSubtitle}
             {table.practiceMode ? ' · Tek Kişi Pratik' : ''}
           </span>
+          {isSpectator && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/35 text-[11px] font-semibold text-amber-200 whitespace-nowrap">
+              <Eye className="w-3 h-3" />
+              Seyirci
+            </span>
+          )}
+          {spectatorIds.length > 0 && (
+            <span
+              className="inline-flex items-center gap-1 text-[11px] font-mono-num text-amber-200/70 whitespace-nowrap"
+              title="Masayı izleyenler"
+            >
+              <Eye className="w-3.5 h-3.5 text-amber-400/80" />
+              {spectatorIds.length}
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
+          {canSitNow && (
+            <button
+              type="button"
+              onClick={() => onSitAtTable(table.tableId)}
+              className="flex items-center gap-1.5 px-3 py-1.5 mland:py-1 mland:px-2.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-[#180f0a] text-xs mland:text-[11px] font-bold whitespace-nowrap"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Masaya Otur
+            </button>
+          )}
+
+          {/* Shared Kafe Pikabı Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setMusicOpen((o) => !o);
+              setEmoteOpen(false);
+              setChatOpen(false);
+            }}
+            aria-label="Kafe Pikabı"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 mland:py-1 mland:px-2 rounded-lg border text-xs mland:text-[11px] font-medium whitespace-nowrap transition-colors ${
+              music.playing || musicOpen
+                ? 'bg-amber-600/25 hover:bg-amber-600/35 border-amber-400/50 text-amber-200'
+                : 'bg-[#2b1a10] hover:bg-[#3d2517] border-amber-200/12 text-amber-100'
+            }`}
+          >
+            <Disc3
+              className={`w-3.5 h-3.5 text-amber-400 ${
+                music.playing ? 'animate-[spin_4s_linear_infinite]' : ''
+              }`}
+            />
+            <span className="hidden md:inline">Pikap</span>
+          </button>
+
+          {/* Live Emote Toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setEmoteOpen((o) => !o);
+              setMusicOpen(false);
+              setChatOpen(false);
+            }}
+            aria-label="Tepki gönder"
+            className={`flex items-center gap-1.5 px-2.5 py-1.5 mland:py-1 mland:px-2 rounded-lg border text-xs mland:text-[11px] font-medium whitespace-nowrap transition-colors ${
+              emoteOpen
+                ? 'bg-amber-600/30 border-amber-400/55 text-amber-200'
+                : 'bg-[#2b1a10] hover:bg-[#3d2517] border-amber-200/12 text-amber-100'
+            }`}
+          >
+            <Smile className="w-3.5 h-3.5 text-amber-400" />
+            <span className="hidden md:inline">Tepki</span>
+          </button>
+
           {/* Quick Table Chat Toggle */}
           <button
             type="button"
-            onClick={() => setChatOpen((o) => !o)}
-            className="flex items-center gap-1.5 px-3 py-1.5 mland:py-1 mland:px-2.5 rounded-lg bg-[#2b1a10] hover:bg-[#3d2517] border border-amber-200/12 text-xs mland:text-[11px] font-medium text-amber-100 whitespace-nowrap"
+            onClick={() => {
+              setChatOpen((o) => !o);
+              setMusicOpen(false);
+              setEmoteOpen(false);
+            }}
+            className={`flex items-center gap-1.5 px-3 py-1.5 mland:py-1 mland:px-2.5 rounded-lg border text-xs mland:text-[11px] font-medium whitespace-nowrap transition-colors ${
+              chatOpen
+                ? 'bg-amber-600/30 border-amber-400/55 text-amber-200'
+                : 'bg-[#2b1a10] hover:bg-[#3d2517] border-amber-200/12 text-amber-100'
+            }`}
           >
             <MessageSquare className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Sohbet</span>
           </button>
 
-          {/* Leave Table Button */}
+          {/* Leave / Stop Spectating Button */}
           <button
             type="button"
-            onClick={onLeaveTable}
+            onClick={isSpectator ? onStopSpectating : onLeaveTable}
             className="flex items-center gap-1.5 px-3 py-1.5 mland:py-1 mland:px-2.5 rounded-lg bg-[#351a14] hover:bg-red-900/60 border border-red-400/20 text-xs mland:text-[11px] font-semibold text-red-100 whitespace-nowrap"
           >
             <LogOut className="w-3.5 h-3.5" />
-            Masadan Kalk
+            {isSpectator ? 'İzlemeyi Bırak' : 'Masadan Kalk'}
           </button>
         </div>
       </div>
+
+      {/* Anchored Music Player / Emote Popovers */}
+      {musicOpen && (
+        <div className="fixed right-3 sm:right-4 top-13 mland:top-10 z-50">
+          <MusicPlayerPopover
+            music={music}
+            volume={musicVolume}
+            localMuted={musicLocalMuted}
+            onSetMusic={onSetMusic}
+            onSetVolume={onSetMusicVolume}
+            onToggleLocalMute={onToggleMusicLocalMute}
+          />
+        </div>
+      )}
+      {emoteOpen && (
+        <div className="fixed right-3 sm:right-4 top-13 mland:top-10 z-50">
+          <EmotePicker
+            onSelect={(emoteId) => {
+              onSendEmote(emoteId);
+              setEmoteOpen(false);
+            }}
+          />
+        </div>
+      )}
 
       {/* Inline Table Chat Floating Strip */}
       {tableBubbles.length > 0 && (
@@ -292,6 +453,131 @@ export function TableModal({
                 );
               })}
             </div>
+
+            {/* Active Spectators Strip */}
+            {spectatorIds.length > 0 && (
+              <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[#150d08] border border-amber-200/10 text-xs text-amber-200/75">
+                <Eye className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="truncate">
+                  İzleyiciler:{' '}
+                  <strong className="text-[#fbf2e4]">
+                    {spectatorIds.map((id) => players[id]?.name ?? 'Misafir').join(', ')}
+                  </strong>
+                </span>
+              </div>
+            )}
+
+            {/* Pre-Game Settings Wrapper (read-only for spectators) */}
+            <div className={isSpectator ? 'pointer-events-none opacity-80 space-y-3' : 'space-y-3'}>
+            {/* Klasik Oyun Masası Picker (Satranç, Türk Daması, Amiral Battı) */}
+            {table.gameType === 'chess' && (() => {
+              const activeBoardGame = table.boardGame ?? 'chess';
+              const bsOpts = table.battleshipOptions ?? DEFAULT_BATTLESHIP_OPTIONS;
+              return (
+                <div className="space-y-2.5 pt-1 border-t border-amber-200/10">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200/85">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+                      Masa Oyunu Seçimi
+                    </div>
+                    <span className="text-[11px] text-amber-200/55">
+                      Seçili Oyun: {BOARD_GAME_LABELS[activeBoardGame]}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {(Object.keys(BOARD_GAME_LABELS) as BoardGameType[]).map((bg) => (
+                      <button
+                        key={bg}
+                        type="button"
+                        onClick={() => safeUpdateOptions({ boardGame: bg })}
+                        className={`p-2.5 rounded-xl border text-left transition-colors ${
+                          activeBoardGame === bg
+                            ? 'bg-amber-600/20 border-amber-400 text-[#fbf2e4]'
+                            : 'bg-[#150d08] border-amber-200/12 text-amber-100/75 hover:border-amber-200/35'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{BOARD_GAME_LABELS[bg]}</div>
+                        <div className="text-[10px] text-amber-200/60 mt-0.5 leading-snug">
+                          {bg === 'chess'
+                            ? 'Klasik 8×8 · Rok, geçerken alma ve piyon terfisi'
+                            : bg === 'turkish_checkers'
+                            ? '16 taş · Düz hamle, uçan Dama ve çoklu yeme'
+                            : '10×10 deniz · 5 gemilik filo ve radar savaşı'}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {activeBoardGame === 'battleship' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          safeUpdateOptions({
+                            battleshipOptions: { extraTurnOnHit: !bsOpts.extraTurnOnHit },
+                          })
+                        }
+                        className={`flex items-start justify-between gap-2 p-2.5 rounded-xl border text-left transition-colors ${
+                          bsOpts.extraTurnOnHit
+                            ? 'bg-[#2e1e12] border-amber-400/55 hover:border-amber-300'
+                            : 'bg-[#150d08] border-amber-200/10 hover:border-amber-200/25'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#fbf2e4]">
+                            İsabette Tekrar Atış
+                          </div>
+                          <div className="text-[10px] text-amber-200/55 leading-snug mt-0.5">
+                            Gemiyi vurduğunda sıra sende kalır
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 mt-0.5 w-8 h-4.5 rounded-full flex items-center px-0.5 transition-colors ${
+                            bsOpts.extraTurnOnHit
+                              ? 'bg-amber-500 justify-end'
+                              : 'bg-[#362418] justify-start'
+                          }`}
+                        >
+                          <span className="w-3.5 h-3.5 rounded-full bg-[#fbf2e4] shadow" />
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          safeUpdateOptions({
+                            battleshipOptions: { noTouch: !bsOpts.noTouch },
+                          })
+                        }
+                        className={`flex items-start justify-between gap-2 p-2.5 rounded-xl border text-left transition-colors ${
+                          bsOpts.noTouch
+                            ? 'bg-[#2e1e12] border-amber-400/55 hover:border-amber-300'
+                            : 'bg-[#150d08] border-amber-200/10 hover:border-amber-200/25'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-semibold text-[#fbf2e4]">
+                            Gemiler Değmesin
+                          </div>
+                          <div className="text-[10px] text-amber-200/55 leading-snug mt-0.5">
+                            Gemiler arasında en az 1 kare boşluk zorunlu
+                          </div>
+                        </div>
+                        <span
+                          className={`shrink-0 mt-0.5 w-8 h-4.5 rounded-full flex items-center px-0.5 transition-colors ${
+                            bsOpts.noTouch
+                              ? 'bg-amber-500 justify-end'
+                              : 'bg-[#362418] justify-start'
+                          }`}
+                        >
+                          <span className="w-3.5 h-3.5 rounded-full bg-[#fbf2e4] shadow" />
+                        </span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* Okey 101 Pre-Game Rule Settings */}
             {table.gameType === 'okey101' && (() => {
@@ -1252,6 +1538,8 @@ export function TableModal({
               );
             })()}
 
+            </div>
+
             {/* Invite Friend Room Code Strip */}
             <div className="flex items-center justify-between gap-3 p-3 rounded-xl bg-[#130b07] border border-amber-200/12">
               <div>
@@ -1270,155 +1558,209 @@ export function TableModal({
               </button>
             </div>
 
-            {/* Ready / Solo Practice Controls */}
-            <div className="flex flex-col sm:flex-row gap-2.5">
-              <button
-                type="button"
-                onClick={onToggleReady}
-                className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${
-                  isReady
-                    ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
-                    : 'bg-amber-600 hover:bg-amber-500 text-[#180f0a]'
-                }`}
-              >
-                <Check className="w-4 h-4" />
-                {isReady ? 'Hazırsın (İptal Et)' : 'Hazırım'}
-              </button>
-
-              {seatedCount === 1 && (
+            {/* Ready / Solo Practice OR Spectator Controls */}
+            {isSpectator ? (
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                {canSitNow ? (
+                  <button
+                    type="button"
+                    onClick={() => onSitAtTable(table.tableId)}
+                    className="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-bold text-sm transition-colors whitespace-nowrap"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    Masaya Otur
+                  </button>
+                ) : (
+                  <div className="flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#271810] border border-amber-300/20 text-amber-200 text-xs sm:text-sm font-medium">
+                    <Eye className="w-4 h-4 text-amber-400 shrink-0" />
+                    Oyun başladığında buradan canlı izleyeceksin
+                  </div>
+                )}
                 <button
                   type="button"
-                  onClick={onStartPractice}
+                  onClick={onStopSpectating}
                   className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#2d1c12] hover:bg-[#3f281a] border border-amber-200/15 text-amber-100 font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap"
                 >
-                  <Play className="w-4 h-4 text-amber-400" />
-                  Masa Pratiği (Tek Kişi)
+                  <LogOut className="w-4 h-4" />
+                  İzlemeyi Bırak
                 </button>
-              )}
-            </div>
+              </div>
+            ) : (
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  onClick={onToggleReady}
+                  className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl font-bold text-sm transition-colors whitespace-nowrap ${
+                    isReady
+                      ? 'bg-emerald-700 hover:bg-emerald-600 text-white'
+                      : 'bg-amber-600 hover:bg-amber-500 text-[#180f0a]'
+                  }`}
+                >
+                  <Check className="w-4 h-4" />
+                  {isReady ? 'Hazırsın (İptal Et)' : 'Hazırım'}
+                </button>
+
+                {seatedCount === 1 && (
+                  <button
+                    type="button"
+                    onClick={onStartPractice}
+                    className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#2d1c12] hover:bg-[#3f281a] border border-amber-200/15 text-amber-100 font-semibold text-xs sm:text-sm transition-colors whitespace-nowrap"
+                  >
+                    <Play className="w-4 h-4 text-amber-400" />
+                    Masa Pratiği (Tek Kişi)
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         ) : table.gameType === 'chess' ? (
-          <ChessBoard
-            state={table.state as ChessState}
-            mySeat={mySeat >= 0 ? mySeat : null}
-            practiceMode={table.practiceMode}
-            seatNames={seatNames}
-            onAction={onTableAction}
-            onRematch={onRematch}
-          />
+          table.boardGame === 'battleship' ? (
+            <BattleshipBoard
+              state={table.state as BattleshipClientState}
+              practiceMode={effectivePractice}
+              seatNames={seatNames}
+              onAction={safeAction}
+              onRematch={safeRematch}
+            />
+          ) : table.boardGame === 'turkish_checkers' ? (
+            <TurkishCheckersBoard
+              state={table.state as TurkishCheckersState}
+              mySeat={effectiveSeat}
+              practiceMode={effectivePractice}
+              seatNames={seatNames}
+              onAction={safeAction}
+              onRematch={safeRematch}
+            />
+          ) : (
+            <ChessBoard
+              state={table.state as ChessState}
+              mySeat={effectiveSeat}
+              practiceMode={effectivePractice}
+              seatNames={seatNames}
+              onAction={safeAction}
+              onRematch={safeRematch}
+            />
+          )
         ) : table.gameType === 'tavla' ? (
           <TavlaBoard
             state={table.state as TavlaState}
-            mySeat={mySeat >= 0 ? mySeat : null}
-            practiceMode={table.practiceMode}
+            mySeat={effectiveSeat}
+            practiceMode={effectivePractice}
             seatNames={seatNames}
-            onAction={onTableAction}
-            onRematch={onRematch}
+            onAction={safeAction}
+            onRematch={safeRematch}
           />
         ) : table.gameType === 'mangala' ? (
           <MangalaBoard
             state={table.state as MangalaState}
-            mySeat={mySeat >= 0 ? mySeat : null}
-            practiceMode={table.practiceMode}
+            mySeat={effectiveSeat}
+            practiceMode={effectivePractice}
             seatNames={seatNames}
-            onAction={onTableAction}
-            onRematch={onRematch}
+            onAction={safeAction}
+            onRematch={safeRematch}
           />
         ) : table.gameType === 'reversi' ? (
           <ReversiBoard
             state={table.state as ReversiState}
-            mySeat={mySeat >= 0 ? mySeat : null}
-            practiceMode={table.practiceMode}
+            mySeat={effectiveSeat}
+            practiceMode={effectivePractice}
             seatNames={seatNames}
             tableShowHints={table.reversiOptions?.showMoveHints ?? true}
-            onAction={onTableAction}
-            onRematch={onRematch}
+            onAction={safeAction}
+            onRematch={safeRematch}
           />
         ) : table.gameType === 'cards' ? (
           table.cardGame === 'dost_kazigi' ? (
             <DostKazigiBoard
               state={table.state as DostKazigiClientState}
-              practiceMode={table.practiceMode}
+              practiceMode={effectivePractice}
               seatNames={seatNames}
-              onAction={onTableAction}
-              onRematch={onRematch}
+              onAction={safeAction}
+              onRematch={safeRematch}
             />
           ) : (
             <PistiBoard
               state={table.state as PistiClientState}
-              practiceMode={table.practiceMode}
+              practiceMode={effectivePractice}
               seatNames={seatNames}
-              onAction={onTableAction}
-              onRematch={onRematch}
+              onAction={safeAction}
+              onRematch={safeRematch}
             />
           )
         ) : table.gameType === 'pictionary' ? (
           table.drawingGame === 'fake_artist' ? (
             <FakeArtistBoard
               state={table.state as FakeArtistClientState}
-              practiceMode={table.practiceMode}
+              practiceMode={effectivePractice}
               seatNames={seatNames}
-              onAction={onTableAction}
-              onRematch={onRematch}
-              onReturnToLobby={onReturnToLobby}
+              onAction={safeAction}
+              onRematch={safeRematch}
+              onReturnToLobby={safeReturnLobby}
             />
           ) : table.drawingGame === 'telephone' ? (
             <TelephoneBoard
               state={table.state as TelephoneClientState}
-              practiceMode={table.practiceMode}
+              practiceMode={effectivePractice}
               seatNames={seatNames}
-              onAction={onTableAction}
-              onRematch={onRematch}
-              onReturnToLobby={onReturnToLobby}
+              onAction={safeAction}
+              onRematch={safeRematch}
+              onReturnToLobby={safeReturnLobby}
             />
           ) : table.drawingGame === 'exquisite_corpse' ? (
             <ExquisiteCorpseBoard
               state={table.state as ExquisiteCorpseClientState}
-              practiceMode={table.practiceMode}
+              practiceMode={effectivePractice}
               seatNames={seatNames}
-              onAction={onTableAction}
-              onRematch={onRematch}
-              onReturnToLobby={onReturnToLobby}
+              onAction={safeAction}
+              onRematch={safeRematch}
+              onReturnToLobby={safeReturnLobby}
             />
           ) : table.drawingGame === 'scribble_art' ? (
             <ScribbleArtBoard
               state={table.state as ScribbleArtClientState}
-              practiceMode={table.practiceMode}
+              practiceMode={effectivePractice}
               seatNames={seatNames}
-              onAction={onTableAction}
-              onRematch={onRematch}
-              onReturnToLobby={onReturnToLobby}
+              onAction={safeAction}
+              onRematch={safeRematch}
+              onReturnToLobby={safeReturnLobby}
             />
           ) : (
             <PictionaryBoard
               state={table.state as PictionaryClientState}
-              practiceMode={table.practiceMode}
+              practiceMode={effectivePractice}
               seatNames={seatNames}
-              onAction={onTableAction}
-              onRematch={onRematch}
-              onReturnToLobby={onReturnToLobby}
+              onAction={safeAction}
+              onRematch={safeRematch}
+              onReturnToLobby={safeReturnLobby}
             />
           )
         ) : table.gameType === 'dice' ? (
           <FarkleBoard
             state={table.state as FarkleState}
-            mySeat={mySeat >= 0 ? mySeat : null}
-            practiceMode={table.practiceMode}
+            mySeat={effectiveSeat}
+            practiceMode={effectivePractice}
             seatNames={seatNames}
-            onAction={onTableAction}
-            onRematch={onRematch}
-            onReturnToLobby={onReturnToLobby}
+            onAction={safeAction}
+            onRematch={safeRematch}
+            onReturnToLobby={safeReturnLobby}
           />
         ) : (
           <Okey101Board
             state={table.state as Okey101ClientState}
-            practiceMode={table.practiceMode}
+            practiceMode={effectivePractice}
             seatNames={seatNames}
-            onAction={onTableAction}
-            onRematch={onRematch}
+            onAction={safeAction}
+            onRematch={safeRematch}
           />
         )}
       </div>
+
+      {/* Floating Live Table Emote Bursts (Players & Spectators) */}
+      <TableEmoteOverlay
+        emotes={recentEmotes}
+        players={players}
+        participantIds={new Set(participantIds)}
+      />
     </div>
   );
 }

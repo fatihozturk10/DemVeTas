@@ -3,9 +3,12 @@ import {
   Check,
   Coffee,
   Copy,
+  Disc3,
   DoorOpen,
+  Eye,
   MessageSquare,
   Send,
+  Smile,
   Users,
   Volume2,
   VolumeX,
@@ -13,24 +16,39 @@ import {
 import {
   CAFE_OBSTACLES,
   CAFE_TABLES,
+  JUKEBOX_INTERACT_POINT,
+  JUKEBOX_RECT,
   QUICK_CHAT_PHRASES,
   TEA_BAR_INTERACT_POINT,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  type CafeEmoteId,
   type CafePlayer,
+  type CafeTrackId,
   type DrinkType,
+  type RoomMusicState,
   type TableSession,
 } from '../shared/types';
 import { renderCafeWorld, type RenderPlayer } from '../game/cafeRenderer';
 import { sound } from '../game/sound';
+import { MusicPlayerPopover } from './MusicPlayerPopover';
+import { EmotePicker } from './EmotePicker';
 
 interface CafeWorldProps {
   roomCode: string;
   localPlayerId: string;
   players: Record<string, CafePlayer>;
   tables: Record<string, TableSession>;
+  music: RoomMusicState;
+  musicVolume: number;
+  musicLocalMuted: boolean;
+  onSetMusic: (payload: { playing?: boolean; trackId?: CafeTrackId }) => void;
+  onSetMusicVolume: (vol: number) => void;
+  onToggleMusicLocalMute: () => void;
+  onSendEmote: (emoteId: CafeEmoteId) => void;
   onMove: (x: number, y: number, facing: number, moving: boolean) => void;
   onSitAtTable: (tableId: string) => void;
+  onSpectateTable: (tableId: string) => void;
   onOrderDrink: (drink: DrinkType) => void;
   onSendChat: (text: string) => void;
   onLeaveRoom: () => void;
@@ -58,8 +76,16 @@ export function CafeWorld({
   localPlayerId,
   players,
   tables,
+  music,
+  musicVolume,
+  musicLocalMuted,
+  onSetMusic,
+  onSetMusicVolume,
+  onToggleMusicLocalMute,
+  onSendEmote,
   onMove,
   onSitAtTable,
+  onSpectateTable,
   onOrderDrink,
   onSendChat,
   onLeaveRoom,
@@ -67,14 +93,34 @@ export function CafeWorld({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const playersRef = useRef<Record<string, CafePlayer>>(players);
   const tablesRef = useRef<Record<string, TableSession>>(tables);
+  const musicRef = useRef<RoomMusicState>(music);
   const onMoveRef = useRef(onMove);
   const onSitRef = useRef(onSitAtTable);
+  const onSpectateRef = useRef(onSpectateTable);
 
   // Sync latest React props into refs so the 60fps canvas loop never re-mounts
   playersRef.current = players;
   tablesRef.current = tables;
+  musicRef.current = music;
   onMoveRef.current = onMove;
   onSitRef.current = onSitAtTable;
+  onSpectateRef.current = onSpectateTable;
+
+  const shouldSpectateTable = (tableId: string): boolean => {
+    const t = tablesRef.current[tableId];
+    if (!t) return false;
+    if (t.status === 'playing' && !t.practiceMode) return true;
+    const isFull = t.seats.every((s) => s !== null);
+    return isFull;
+  };
+
+  const interactWithTable = (tableId: string) => {
+    if (shouldSpectateTable(tableId)) {
+      onSpectateRef.current(tableId);
+    } else {
+      onSitRef.current(tableId);
+    }
+  };
 
   // Local physics & interpolation state inside refs
   const localPosRef = useRef<{ x: number; y: number; facing: number; initialized: boolean }>({
@@ -91,6 +137,7 @@ export function CafeWorld({
     y: number;
     at: number;
     targetTableId?: string;
+    openJukebox?: boolean;
   } | null>(null);
   const cameraRef = useRef<{ x: number; y: number; zoom: number }>({
     x: 680,
@@ -102,12 +149,16 @@ export function CafeWorld({
   // Proximity HUD state (only updated when proximity target actually changes)
   const [nearbyTableId, setNearbyTableId] = useState<string | null>(null);
   const [nearTeaBar, setNearTeaBar] = useState(false);
+  const [nearJukebox, setNearJukebox] = useState(false);
   const nearbyTableRef = useRef<string | null>(null);
   const nearTeaBarRef = useRef(false);
+  const nearJukeboxRef = useRef(false);
 
   // HUD controls state
   const [copied, setCopied] = useState(false);
   const [muted, setMuted] = useState(sound.isMuted());
+  const [musicOpen, setMusicOpen] = useState(false);
+  const [emoteOpen, setEmoteOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
   const [joyKnob, setJoyKnob] = useState<{ x: number; y: number; active: boolean }>({
@@ -118,7 +169,7 @@ export function CafeWorld({
   const joyOriginRef = useRef<{ id: number; cx: number; cy: number } | null>(null);
 
   const localPlayer = players[localPlayerId];
-  const isSeated = Boolean(localPlayer?.seatedTableId);
+  const isSeated = Boolean(localPlayer?.seatedTableId || localPlayer?.spectatingTableId);
 
   const prevSeatedRef = useRef<string | null>(null);
 
@@ -151,13 +202,18 @@ export function CafeWorld({
         walkGoalRef.current = null;
       } else if (key === 'e' || key === ' ') {
         const me = playersRef.current[localPlayerId];
-        if (!me || me.seatedTableId) return;
+        if (!me || me.seatedTableId || me.spectatingTableId) return;
         if (nearbyTableRef.current) {
           e.preventDefault();
-          onSitRef.current(nearbyTableRef.current);
+          interactWithTable(nearbyTableRef.current);
         } else if (nearTeaBarRef.current) {
           e.preventDefault();
           onOrderDrink('tea');
+        } else if (nearJukeboxRef.current) {
+          e.preventDefault();
+          setMusicOpen((o) => !o);
+          setChatOpen(false);
+          setEmoteOpen(false);
         }
       }
     };
@@ -221,9 +277,9 @@ export function CafeWorld({
       const currentPlayers = playersRef.current;
       const me = currentPlayers[localPlayerId];
 
-      // 1. Update local character movement if not seated
+      // 1. Update local character movement if not seated or spectating
       let isMovingNow = false;
-      if (me && !me.seatedTableId) {
+      if (me && !me.seatedTableId && !me.spectatingTableId) {
         let vx = 0;
         let vy = 0;
         const keys = heldKeysRef.current;
@@ -245,9 +301,14 @@ export function CafeWorld({
           const dist = Math.hypot(dx, dy);
           if (dist < 14) {
             const targetTable = walkGoalRef.current.targetTableId;
+            const shouldOpenJukebox = walkGoalRef.current.openJukebox;
             walkGoalRef.current = null;
             if (targetTable) {
-              onSitRef.current(targetTable);
+              interactWithTable(targetTable);
+            } else if (shouldOpenJukebox) {
+              setMusicOpen(true);
+              setChatOpen(false);
+              setEmoteOpen(false);
             }
           } else {
             vx = dx / dist;
@@ -286,7 +347,7 @@ export function CafeWorld({
               if (distToTable < Math.max(tDef.width, tDef.height) * 0.65 + 52) {
                 const tid = tDef.id;
                 walkGoalRef.current = null;
-                onSitRef.current(tid);
+                interactWithTable(tid);
               }
             }
           }
@@ -333,6 +394,16 @@ export function CafeWorld({
         if (isNearTea !== nearTeaBarRef.current) {
           nearTeaBarRef.current = isNearTea;
           setNearTeaBar(isNearTea);
+        }
+
+        const jukeDist = Math.hypot(
+          localPosRef.current.x - JUKEBOX_INTERACT_POINT.x,
+          localPosRef.current.y - JUKEBOX_INTERACT_POINT.y
+        );
+        const isNearJuke = jukeDist < JUKEBOX_INTERACT_POINT.radius;
+        if (isNearJuke !== nearJukeboxRef.current) {
+          nearJukeboxRef.current = isNearJuke;
+          setNearJukebox(isNearJuke);
         }
       }
 
@@ -412,6 +483,8 @@ export function CafeWorld({
         tables: tablesRef.current,
         nearbyTableId: nearbyTableRef.current,
         nearTeaBar: nearTeaBarRef.current,
+        nearJukebox: nearJukeboxRef.current,
+        musicPlaying: musicRef.current.playing,
         walkTarget: walkGoalRef.current,
       });
       ctx.restore();
@@ -449,7 +522,7 @@ export function CafeWorld({
       ) {
         const dist = Math.hypot(localPosRef.current.x - t.x, localPosRef.current.y - t.y);
         if (dist < Math.max(t.width, t.height) * 0.65 + 56) {
-          onSitAtTable(t.id);
+          interactWithTable(t.id);
         } else {
           // Walk to nearest side of table, then sit automatically
           const ang = Math.atan2(localPosRef.current.y - t.y, localPosRef.current.x - t.x);
@@ -479,6 +552,32 @@ export function CafeWorld({
           x: TEA_BAR_INTERACT_POINT.x,
           y: TEA_BAR_INTERACT_POINT.y,
           at: Date.now(),
+        };
+      }
+      return;
+    }
+
+    // Check if user tapped on Jukebox (Kafe Pikabı)
+    if (
+      wx >= JUKEBOX_RECT.x - 10 &&
+      wx <= JUKEBOX_RECT.x + JUKEBOX_RECT.w + 10 &&
+      wy >= JUKEBOX_RECT.y - 10 &&
+      wy <= JUKEBOX_RECT.y + JUKEBOX_RECT.h + 16
+    ) {
+      const dist = Math.hypot(
+        localPosRef.current.x - JUKEBOX_INTERACT_POINT.x,
+        localPosRef.current.y - JUKEBOX_INTERACT_POINT.y
+      );
+      if (dist < JUKEBOX_INTERACT_POINT.radius) {
+        setMusicOpen((o) => !o);
+        setChatOpen(false);
+        setEmoteOpen(false);
+      } else {
+        walkGoalRef.current = {
+          x: JUKEBOX_INTERACT_POINT.x,
+          y: JUKEBOX_INTERACT_POINT.y,
+          at: Date.now(),
+          openJukebox: true,
         };
       }
       return;
@@ -595,12 +694,33 @@ export function CafeWorld({
             </div>
           </div>
 
-          {/* Sound Toggle & Leave Room */}
-          <div className="pointer-events-auto flex items-center gap-2">
+          {/* Jukebox, Sound Toggle & Leave Room */}
+          <div className="pointer-events-auto relative flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMusicOpen((o) => !o);
+                setChatOpen(false);
+                setEmoteOpen(false);
+              }}
+              aria-label="Kafe Pikabı"
+              className={`flex items-center gap-1.5 h-10 px-3 rounded-xl border text-xs font-semibold shadow-lg transition-colors whitespace-nowrap ${
+                music.playing
+                  ? 'bg-amber-600/25 hover:bg-amber-600/35 border-amber-400/55 text-amber-200'
+                  : 'bg-[#1d120c]/95 hover:bg-[#2d1c12] border-amber-300/20 text-amber-100'
+              }`}
+            >
+              <Disc3
+                className={`w-4 h-4 text-amber-400 ${
+                  music.playing ? 'animate-[spin_4s_linear_infinite]' : ''
+                }`}
+              />
+              <span className="hidden sm:inline">Pikap</span>
+            </button>
             <button
               type="button"
               onClick={() => setMuted(sound.toggleMute())}
-              aria-label={muted ? 'Sesi aç' : 'Sesi kapat'}
+              aria-label={muted ? 'Efekt seslerini aç' : 'Efekt seslerini kapat'}
               className="w-10 h-10 rounded-xl bg-[#1d120c]/95 hover:bg-[#2d1c12] border border-amber-300/20 flex items-center justify-center text-amber-100 shadow-lg transition-colors"
             >
               {muted ? <VolumeX className="w-4 h-4 text-amber-300/60" /> : <Volume2 className="w-4 h-4" />}
@@ -614,6 +734,19 @@ export function CafeWorld({
               <DoorOpen className="w-4 h-4" />
               <span className="hidden sm:inline">Çıkış</span>
             </button>
+
+            {musicOpen && (
+              <div className="absolute right-0 top-12 z-30">
+                <MusicPlayerPopover
+                  music={music}
+                  volume={musicVolume}
+                  localMuted={musicLocalMuted}
+                  onSetMusic={onSetMusic}
+                  onSetVolume={onSetMusicVolume}
+                  onToggleLocalMute={onToggleMusicLocalMute}
+                />
+              </div>
+            )}
           </div>
         </div>
 
@@ -645,15 +778,45 @@ export function CafeWorld({
             {/* Right Action Cluster: Proximity CTA + Quick Chat */}
             <div className="pointer-events-auto flex flex-col items-end gap-2 max-w-[260px] sm:max-w-xs">
               {/* Contextual Proximity CTA */}
-              {nearbyTableDef && (
-                <button
-                  type="button"
-                  onClick={() => onSitAtTable(nearbyTableDef.id)}
-                  className="px-4 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-bold text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap"
-                >
-                  {nearbyTableDef.name}na Otur
-                </button>
-              )}
+              {nearbyTableDef && (() => {
+                const nearSession = tables[nearbyTableDef.id];
+                const isPlayingLive =
+                  nearSession?.status === 'playing' && !nearSession.practiceMode;
+                const isFull = nearSession
+                  ? nearSession.seats.every((s) => s !== null)
+                  : false;
+                if (isPlayingLive || isFull) {
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => onSpectateTable(nearbyTableDef.id)}
+                      className="flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-bold text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap"
+                    >
+                      <Eye className="w-4 h-4" />
+                      İzle · {nearbyTableDef.name}
+                    </button>
+                  );
+                }
+                return (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => onSpectateTable(nearbyTableDef.id)}
+                      className="flex items-center gap-1.5 px-3.5 py-3 rounded-xl bg-[#2a1a10] hover:bg-[#3d2517] border border-amber-300/25 text-amber-100 font-semibold text-xs sm:text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap"
+                    >
+                      <Eye className="w-4 h-4 text-amber-400" />
+                      İzle
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onSitAtTable(nearbyTableDef.id)}
+                      className="px-4 py-3 rounded-xl bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-bold text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap"
+                    >
+                      {nearbyTableDef.name}na Otur
+                    </button>
+                  </div>
+                );
+              })()}
 
               {!nearbyTableDef && nearTeaBar && (
                 <div className="flex items-center gap-2">
@@ -673,6 +836,31 @@ export function CafeWorld({
                     Türk Kahvesi
                   </button>
                 </div>
+              )}
+
+              {!nearbyTableDef && !nearTeaBar && nearJukebox && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMusicOpen((o) => !o);
+                    setChatOpen(false);
+                    setEmoteOpen(false);
+                  }}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-500 text-[#180f0a] font-bold text-xs sm:text-sm shadow-xl whitespace-nowrap"
+                >
+                  <Disc3 className="w-4 h-4" />
+                  Kafe Pikabını Aç
+                </button>
+              )}
+
+              {/* Live Emote Picker Popover */}
+              {emoteOpen && (
+                <EmotePicker
+                  onSelect={(emoteId) => {
+                    onSendEmote(emoteId);
+                    setEmoteOpen(false);
+                  }}
+                />
               )}
 
               {/* Quick Chat Popover */}
@@ -713,15 +901,42 @@ export function CafeWorld({
                 </div>
               )}
 
-              {/* Quick Chat Trigger */}
-              <button
-                type="button"
-                onClick={() => setChatOpen((o) => !o)}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#1d120c]/95 hover:bg-[#2d1c12] border border-amber-300/20 text-xs sm:text-sm font-semibold text-amber-100 shadow-lg whitespace-nowrap"
-              >
-                <MessageSquare className="w-4 h-4 text-amber-400" />
-                Sohbet
-              </button>
+              {/* Bottom Action Triggers: Emote + Quick Chat */}
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEmoteOpen((o) => !o);
+                    setChatOpen(false);
+                    setMusicOpen(false);
+                  }}
+                  aria-label="Tepki gönder"
+                  className={`flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold shadow-lg whitespace-nowrap transition-colors ${
+                    emoteOpen
+                      ? 'bg-amber-600/30 border-amber-400/60 text-amber-200'
+                      : 'bg-[#1d120c]/95 hover:bg-[#2d1c12] border-amber-300/20 text-amber-100'
+                  }`}
+                >
+                  <Smile className="w-4 h-4 text-amber-400" />
+                  Tepki
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChatOpen((o) => !o);
+                    setEmoteOpen(false);
+                    setMusicOpen(false);
+                  }}
+                  className={`flex items-center gap-2 px-4 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold shadow-lg whitespace-nowrap transition-colors ${
+                    chatOpen
+                      ? 'bg-amber-600/30 border-amber-400/60 text-amber-200'
+                      : 'bg-[#1d120c]/95 hover:bg-[#2d1c12] border-amber-300/20 text-amber-100'
+                  }`}
+                >
+                  <MessageSquare className="w-4 h-4 text-amber-400" />
+                  Sohbet
+                </button>
+              </div>
             </div>
           </div>
         )}

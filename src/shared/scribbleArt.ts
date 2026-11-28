@@ -1,10 +1,13 @@
 import { DEFAULT_SCRIBBLE_ART_OPTIONS, type ScribbleArtOptions } from './types.ts';
+import { sanitizeDrawTool, type DrawToolKind } from './drawingTools.ts';
 
 export interface ScribbleStroke {
   id: string;
   color: string;
   size: number;
   eraser?: boolean;
+  tool?: DrawToolKind;
+  filled?: boolean;
   points: [number, number][];
 }
 
@@ -109,12 +112,15 @@ function sanitizeStrokes(
         : '#1c1917');
     const size = forceInkColor
       ? 9
-      : Math.max(2, Math.min(28, Number(s.size) || 8));
+      : Math.max(1, Math.min(64, Number(s.size) || 8));
+    const tool = forceInkColor ? 'freehand' : sanitizeDrawTool(s.tool, Boolean(s.eraser));
     out.push({
       id: typeof s.id === 'string' ? s.id.slice(0, 40) : `sa-${out.length}`,
       color,
       size,
-      eraser: forceInkColor ? false : Boolean(s.eraser),
+      eraser: forceInkColor ? false : Boolean(s.eraser) || tool === 'eraser',
+      tool,
+      filled: forceInkColor ? false : Boolean(s.filled),
       points,
     });
   }

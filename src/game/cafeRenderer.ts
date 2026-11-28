@@ -1,5 +1,8 @@
 import {
+  CAFE_EMOTES,
   CAFE_TABLES,
+  JUKEBOX_INTERACT_POINT,
+  JUKEBOX_RECT,
   TEA_BAR_INTERACT_POINT,
   TEA_BAR_RECT,
   WORLD_HEIGHT,
@@ -29,6 +32,8 @@ export interface CafeRenderInput {
   tables: Record<string, TableSession>;
   nearbyTableId: string | null;
   nearTeaBar: boolean;
+  nearJukebox?: boolean;
+  musicPlaying?: boolean;
   walkTarget: { x: number; y: number; at: number } | null;
 }
 
@@ -264,6 +269,144 @@ function drawTeaBar(ctx: CanvasRenderingContext2D, time: number, highlighted: bo
   ctx.restore();
 }
 
+function drawJukebox(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  playing: boolean,
+  highlighted: boolean
+) {
+  const { x, y, w, h } = JUKEBOX_RECT;
+  ctx.save();
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(10, 6, 4, 0.42)';
+  drawRoundedRect(ctx, x + 4, y + 7, w, h, 8);
+  ctx.fill();
+
+  // Proximity highlight aura
+  if (highlighted) {
+    ctx.strokeStyle = 'rgba(245, 185, 92, 0.9)';
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, x - 4, y - 4, w + 8, h + 8, 12);
+    ctx.stroke();
+  }
+
+  // Walnut turntable credenza body
+  const grad = ctx.createLinearGradient(x, y, x, y + h);
+  grad.addColorStop(0, '#6a3e22');
+  grad.addColorStop(1, '#3c2112');
+  ctx.fillStyle = grad;
+  drawRoundedRect(ctx, x, y, w, h, 8);
+  ctx.fill();
+  ctx.strokeStyle = '#996438';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Turntable deck inset (left)
+  const platterX = x + 28;
+  const platterY = y + h / 2;
+  ctx.fillStyle = '#1e130c';
+  drawRoundedRect(ctx, x + 6, y + 5, 44, h - 10, 5);
+  ctx.fill();
+
+  // Vinyl record platter
+  ctx.save();
+  ctx.translate(platterX, platterY);
+  if (playing) {
+    ctx.rotate(time * 2.6);
+  }
+  ctx.fillStyle = '#111010';
+  ctx.beginPath();
+  ctx.arc(0, 0, 16, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Grooves & shine highlight
+  ctx.strokeStyle = 'rgba(255, 232, 195, 0.14)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(0, 0, 12, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, 8.5, -0.4, 0.9);
+  ctx.stroke();
+
+  // Amber record center label
+  ctx.fillStyle = '#d97706';
+  ctx.beginPath();
+  ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fef3c7';
+  ctx.beginPath();
+  ctx.arc(0, 0, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Brass tonearm
+  ctx.strokeStyle = '#e5be75';
+  ctx.lineWidth = 1.8;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x + 46, y + 10);
+  if (playing) {
+    ctx.lineTo(platterX + 9, platterY + 3);
+  } else {
+    ctx.lineTo(x + 47, y + 32);
+  }
+  ctx.stroke();
+  ctx.fillStyle = '#f5d08a';
+  ctx.beginPath();
+  ctx.arc(x + 46, y + 10, 2.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Woven speaker grille (right)
+  ctx.fillStyle = '#24140b';
+  drawRoundedRect(ctx, x + 56, y + 7, 33, 24, 4);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(229, 190, 117, 0.32)';
+  ctx.lineWidth = 1;
+  for (let gy = y + 11; gy <= y + 27; gy += 4) {
+    ctx.beginPath();
+    ctx.moveTo(x + 59, gy);
+    ctx.lineTo(x + 86, gy);
+    ctx.stroke();
+  }
+
+  // Status LED + Brass Knobs
+  ctx.fillStyle = playing ? '#34d399' : '#78350f';
+  ctx.beginPath();
+  ctx.arc(x + 61, y + 38, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#d9a45b';
+  ctx.beginPath();
+  ctx.arc(x + 73, y + 38, 3, 0, Math.PI * 2);
+  ctx.arc(x + 83, y + 38, 3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rising golden musical notes when playing
+  if (playing) {
+    const notes = ['♪', '♫', '♪'];
+    ctx.font = '700 13px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    for (let i = 0; i < notes.length; i++) {
+      const p = (time * 0.45 + i * 0.33) % 1;
+      const alpha = Math.sin(p * Math.PI) * 0.9;
+      const nx = x + 36 + i * 16 + Math.sin(time * 2.5 + i * 2) * 5;
+      const ny = y - 2 - p * 30;
+      ctx.fillStyle = `rgba(253, 224, 130, ${alpha.toFixed(3)})`;
+      ctx.fillText(notes[i], nx, ny);
+    }
+  }
+
+  // Label below jukebox
+  ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = playing ? '#fde68a' : '#e6cfb0';
+  ctx.fillText(playing ? 'Kafe Pikabı ♪' : 'Kafe Pikabı', x + w / 2, y + h + 14);
+
+  ctx.restore();
+}
+
 function drawChair(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -306,10 +449,66 @@ function drawChair(
   ctx.restore();
 }
 
-function drawTableMiniature(ctx: CanvasRenderingContext2D, def: CafeTableDef) {
+function drawTableMiniature(
+  ctx: CanvasRenderingContext2D,
+  def: CafeTableDef,
+  session?: TableSession
+) {
   const { x, y, width, height, gameType } = def;
 
   if (gameType === 'chess') {
+    if (session?.boardGame === 'battleship') {
+      const bw = 104;
+      const bh = 70;
+      const bx = x - bw / 2;
+      const by = y - bh / 2;
+      // Brass-trimmed twin sea radar miniature
+      ctx.fillStyle = '#2d1a0f';
+      drawRoundedRect(ctx, bx - 4, by - 4, bw + 8, bh + 8, 6);
+      ctx.fill();
+      ctx.fillStyle = '#0e2434';
+      drawRoundedRect(ctx, bx, by, bw, bh, 4);
+      ctx.fill();
+      // Center divider wall
+      ctx.fillStyle = '#8b5a34';
+      ctx.fillRect(x - 2, by, 4, bh);
+      // Subtle grid lines
+      ctx.strokeStyle = 'rgba(125, 195, 240, 0.22)';
+      ctx.lineWidth = 0.7;
+      for (let i = 1; i < 6; i++) {
+        ctx.beginPath();
+        ctx.moveTo(bx + i * (bw / 6), by);
+        ctx.lineTo(bx + i * (bw / 6), by + bh);
+        ctx.stroke();
+      }
+      for (let j = 1; j < 4; j++) {
+        ctx.beginPath();
+        ctx.moveTo(bx, by + j * (bh / 4));
+        ctx.lineTo(bx + bw, by + j * (bh / 4));
+        ctx.stroke();
+      }
+      // Miniature ships on left sea + radar hit/miss pegs on right sea
+      ctx.fillStyle = '#94a8bb';
+      drawRoundedRect(ctx, bx + 8, by + 12, 24, 6, 3);
+      ctx.fill();
+      drawRoundedRect(ctx, bx + 14, by + 32, 6, 22, 3);
+      ctx.fill();
+      drawRoundedRect(ctx, bx + 28, by + 44, 14, 6, 3);
+      ctx.fill();
+      // Hit & miss pegs
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.arc(x + 18, by + 22, 3, 0, Math.PI * 2);
+      ctx.arc(x + 26, by + 22, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#bae6fd';
+      ctx.beginPath();
+      ctx.arc(x + 36, by + 46, 2.4, 0, Math.PI * 2);
+      ctx.arc(x + 14, by + 50, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+
     const size = 76;
     const bx = x - size / 2;
     const by = y - size / 2;
@@ -323,17 +522,18 @@ function drawTableMiniature(ctx: CanvasRenderingContext2D, def: CafeTableDef) {
         ctx.fillRect(bx + c * cell, by + r * cell, cell, cell);
       }
     }
-    // Miniature chess pieces on first two & last two ranks
+    const isDama = session?.boardGame === 'turkish_checkers';
+    // Miniature chess pieces (rows 0-1 & 6-7) or Turkish Draughts men (rows 1-2 & 5-6)
     for (let c = 0; c < 8; c++) {
       ctx.fillStyle = '#1b1411';
       ctx.beginPath();
-      ctx.arc(bx + (c + 0.5) * cell, by + 0.5 * cell, 2.8, 0, Math.PI * 2);
-      ctx.arc(bx + (c + 0.5) * cell, by + 1.5 * cell, 2.2, 0, Math.PI * 2);
+      ctx.arc(bx + (c + 0.5) * cell, by + (isDama ? 1.5 : 0.5) * cell, 2.7, 0, Math.PI * 2);
+      ctx.arc(bx + (c + 0.5) * cell, by + (isDama ? 2.5 : 1.5) * cell, isDama ? 2.7 : 2.2, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#fbf4e7';
       ctx.beginPath();
-      ctx.arc(bx + (c + 0.5) * cell, by + 6.5 * cell, 2.2, 0, Math.PI * 2);
-      ctx.arc(bx + (c + 0.5) * cell, by + 7.5 * cell, 2.8, 0, Math.PI * 2);
+      ctx.arc(bx + (c + 0.5) * cell, by + (isDama ? 5.5 : 6.5) * cell, isDama ? 2.7 : 2.2, 0, Math.PI * 2);
+      ctx.arc(bx + (c + 0.5) * cell, by + (isDama ? 6.5 : 7.5) * cell, 2.7, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (gameType === 'tavla') {
@@ -746,16 +946,19 @@ function drawTable(
   ctx.stroke();
 
   // Board miniature on tabletop
-  drawTableMiniature(ctx, def);
+  drawTableMiniature(ctx, def, session);
 
   // Clean unboxed table title & seat count below table
   const seatedCount = session ? session.seats.filter(Boolean).length : 0;
-  const statusText =
+  const spectatorCount = session?.spectatorIds?.length ?? 0;
+  const baseStatusText =
     session?.status === 'playing'
       ? session.practiceMode
         ? 'Pratik'
         : 'Oyun Sürüyor'
       : `${seatedCount}/${def.maxPlayers} Kişi`;
+  const statusText =
+    spectatorCount > 0 ? `${baseStatusText} · ${spectatorCount} İzleyici` : baseStatusText;
 
   ctx.textAlign = 'center';
   const labelY = def.y + def.height / 2 + 48;
@@ -1046,6 +1249,41 @@ function drawPlayer(
     ctx.restore();
   }
 
+  // Floating animated live emote burst (visible for 2.6 seconds)
+  if (p.emoteId && p.emoteAt && nowMs - p.emoteAt < 2600) {
+    const emoteDef = CAFE_EMOTES.find((e) => e.id === p.emoteId);
+    if (emoteDef) {
+      const age = nowMs - p.emoteAt;
+      const t = Math.min(1, age / 2600);
+      const hasChat = Boolean(p.chatText && nowMs - p.chatAt < 5500);
+      const popScale = t < 0.14 ? 0.65 + (t / 0.14) * 0.45 : t < 0.25 ? 1.1 - ((t - 0.14) / 0.11) * 0.1 : 1;
+      const alpha = t > 0.72 ? Math.max(0, 1 - (t - 0.72) / 0.28) : 1;
+      const swayX = Math.sin(t * Math.PI * 3) * 4;
+      const baseOffset = hasChat ? 76 : 46;
+      const ey = py - baseOffset - t * 24;
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(px + swayX, ey);
+      ctx.scale(popScale, popScale);
+
+      // Soft warm emblem behind emoji
+      ctx.fillStyle = 'rgba(28, 18, 12, 0.92)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(245, 194, 107, 0.85)';
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+
+      ctx.font = '20px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(emoteDef.emoji, 0, 1);
+      ctx.restore();
+    }
+  }
+
   ctx.restore();
 }
 
@@ -1063,6 +1301,8 @@ export function renderCafeWorld(input: CafeRenderInput) {
     tables,
     nearbyTableId,
     nearTeaBar,
+    nearJukebox,
+    musicPlaying,
     walkTarget,
   } = input;
 
@@ -1178,20 +1418,30 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.stroke();
   }
 
-  // 5. Tea bar & Plants
+  // 5. Tea bar, Jukebox & Plants
   drawTeaBar(ctx, time, nearTeaBar);
+  drawJukebox(ctx, time, Boolean(musicPlaying), Boolean(nearJukebox));
   drawPlant(ctx, 70, 126, time);
   drawPlant(ctx, 1288, 126, time);
   drawPlant(ctx, 70, 824, time);
   drawPlant(ctx, 1288, 824, time);
 
-  // Tea bar interaction subtle floor marker
+  // Tea bar & Jukebox subtle floor interaction markers
   if (nearTeaBar) {
     ctx.strokeStyle = 'rgba(245, 185, 92, 0.4)';
     ctx.setLineDash([5, 5]);
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(TEA_BAR_INTERACT_POINT.x, TEA_BAR_INTERACT_POINT.y, 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (nearJukebox) {
+    ctx.strokeStyle = 'rgba(245, 185, 92, 0.45)';
+    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(JUKEBOX_INTERACT_POINT.x, JUKEBOX_INTERACT_POINT.y, 24, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }

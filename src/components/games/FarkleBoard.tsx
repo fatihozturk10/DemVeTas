@@ -30,59 +30,74 @@ interface FarkleBoardProps {
   onReturnToLobby: () => void;
 }
 
-const PIP_POSITIONS: Record<number, number[]> = {
-  1: [4],
-  2: [0, 8],
-  3: [0, 4, 8],
-  4: [0, 2, 6, 8],
-  5: [0, 2, 4, 6, 8],
-  6: [0, 2, 3, 5, 6, 8],
+const DIE_PIP_COORDS: Record<number, [number, number][]> = {
+  1: [[50, 50]],
+  2: [
+    [27, 27],
+    [73, 73],
+  ],
+  3: [
+    [27, 27],
+    [50, 50],
+    [73, 73],
+  ],
+  4: [
+    [27, 27],
+    [73, 27],
+    [27, 73],
+    [73, 73],
+  ],
+  5: [
+    [27, 27],
+    [73, 27],
+    [50, 50],
+    [27, 73],
+    [73, 73],
+  ],
+  6: [
+    [27, 23],
+    [73, 23],
+    [27, 50],
+    [73, 50],
+    [27, 77],
+    [73, 77],
+  ],
 };
 
 function DiePips({ value, compact }: { value: number; compact?: boolean }) {
-  const pips = PIP_POSITIONS[value] ?? [];
+  const pips = DIE_PIP_COORDS[value] ?? [];
   const isOne = value === 1;
+  const radius = isOne ? (compact ? 16 : 15) : compact ? 11.5 : 10.5;
   return (
-    <div
-      className={`grid grid-cols-3 grid-rows-3 w-full h-full ${
-        compact ? 'p-1.5 gap-0.5' : 'p-2.5 sm:p-3 mland:p-2 gap-1 mland:gap-0.5'
-      }`}
-    >
-      {Array.from({ length: 9 }).map((_, idx) => {
-        const active = pips.includes(idx);
-        return (
-          <div key={idx} className="flex items-center justify-center">
-            {active && (
-              <span
-                className={`rounded-full shadow-inner ${
-                  compact
-                    ? isOne
-                      ? 'w-2.5 h-2.5 bg-[#b91c1c]'
-                      : 'w-1.5 h-1.5 bg-[#1f1611]'
-                    : isOne
-                    ? 'w-4 h-4 sm:w-5 sm:h-5 mland:w-3.5 mland:h-3.5 bg-[#b91c1c]'
-                    : 'w-2.5 h-2.5 sm:w-3 sm:h-3 mland:w-2 mland:h-2 bg-[#1f1611]'
-                }`}
-              />
-            )}
-          </div>
-        );
-      })}
-    </div>
+    <svg viewBox="0 0 100 100" className="w-full h-full block" aria-hidden="true">
+      {pips.map(([cx, cy], idx) => (
+        <circle
+          key={idx}
+          cx={cx}
+          cy={cy}
+          r={radius}
+          fill={isOne ? '#b91c1c' : '#1f1611'}
+        />
+      ))}
+    </svg>
   );
 }
 
-const SCORING_GUIDE: { combo: string; pts: string }[] = [
+const KCD_SINGLES_AND_STRAIGHTS: { combo: string; pts: string }[] = [
   { combo: 'Tek 1', pts: '100' },
   { combo: 'Tek 5', pts: '50' },
-  { combo: 'Üçlü 1 (1-1-1)', pts: '1000' },
-  { combo: 'Üçlü 2–6 (örn. 4-4-4)', pts: '200–600' },
-  { combo: 'Dörtlü Aynı (4×1 → 1100)', pts: '1000' },
-  { combo: 'Beşli Aynı', pts: '2000' },
-  { combo: 'Altılı Aynı', pts: '3000' },
-  { combo: 'Büyük Seri (1-2-3-4-5-6)', pts: '1500' },
-  { combo: 'Üç Çift / Dörtlü + Çift', pts: '1500' },
-  { combo: 'İki Üçlü', pts: '2500' },
+  { combo: 'Seri 1–2–3–4–5', pts: '500' },
+  { combo: 'Seri 2–3–4–5–6', pts: '750' },
+  { combo: 'Tam Seri 1–2–3–4–5–6', pts: '1.500' },
+];
+
+const KCD_MULTIPLES_MATRIX: { face: number; x3: number; x4: number; x5: number; x6: number }[] = [
+  { face: 1, x3: 1000, x4: 2000, x5: 4000, x6: 8000 },
+  { face: 2, x3: 200, x4: 400, x5: 800, x6: 1600 },
+  { face: 3, x3: 300, x4: 600, x5: 1200, x6: 2400 },
+  { face: 4, x3: 400, x4: 800, x5: 1600, x6: 3200 },
+  { face: 5, x3: 500, x4: 1000, x5: 2000, x6: 4000 },
+  { face: 6, x3: 600, x4: 1200, x5: 2400, x6: 4800 },
 ];
 
 export function FarkleBoard({
@@ -701,21 +716,64 @@ export function FarkleBoard({
               </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {SCORING_GUIDE.map((row) => (
-                <div
-                  key={row.combo}
-                  className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#140c08] border border-amber-200/10 text-xs"
-                >
-                  <span className="text-amber-100/85">{row.combo}</span>
-                  <span className="font-mono-num font-bold text-amber-300 shrink-0">
-                    {row.pts}
-                  </span>
+            <div className="space-y-3">
+              {/* Singles & Straights */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                {KCD_SINGLES_AND_STRAIGHTS.map((row) => (
+                  <div
+                    key={row.combo}
+                    className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-[#140c08] border border-amber-200/10 text-xs"
+                  >
+                    <span className="text-amber-100/85">{row.combo}</span>
+                    <span className="font-mono-num font-bold text-amber-300 shrink-0">
+                      {row.pts}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              {/* 3x / 4x / 5x / 6x Doubling Matrix */}
+              <div className="rounded-xl bg-[#140c08] border border-amber-200/12 overflow-hidden">
+                <div className="grid grid-cols-5 px-2.5 py-1.5 bg-[#26160e] text-[11px] font-semibold text-amber-200/80 border-b border-amber-200/10">
+                  <span>Zar</span>
+                  <span className="text-right">3×</span>
+                  <span className="text-right">4×</span>
+                  <span className="text-right">5×</span>
+                  <span className="text-right">6×</span>
                 </div>
-              ))}
+                <div className="divide-y divide-amber-200/8">
+                  {KCD_MULTIPLES_MATRIX.map((row) => (
+                    <div
+                      key={row.face}
+                      className="grid grid-cols-5 items-center px-2.5 py-1.5 text-xs font-mono-num"
+                    >
+                      <span className="flex items-center gap-1.5">
+                        <span className="w-6 h-6 rounded-md bg-gradient-to-br from-[#fffaf0] to-[#dfd0b6] border border-[#b9a585] shadow-xs inline-flex items-center justify-center shrink-0">
+                          <DiePips value={row.face} compact />
+                        </span>
+                      </span>
+                      <span className="text-right text-amber-100/85">
+                        {row.x3.toLocaleString('tr-TR')}
+                      </span>
+                      <span className="text-right text-amber-200">
+                        {row.x4.toLocaleString('tr-TR')}
+                      </span>
+                      <span className="text-right text-amber-300 font-semibold">
+                        {row.x5.toLocaleString('tr-TR')}
+                      </span>
+                      <span className="text-right text-emerald-300 font-bold">
+                        {row.x6.toLocaleString('tr-TR')}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
 
             <div className="text-[11px] text-amber-200/70 leading-relaxed space-y-1 pt-1 border-t border-amber-200/10">
+              <p>
+                <strong className="text-amber-300">Katlama Kuralı:</strong> 3 aynı zardan sonra gelen her ek aynı zar puanı 2&apos;ye katlar (4× → 2 kat, 5× → 4 kat, 6× → 8 kat).
+              </p>
               <p>
                 <strong className="text-amber-300">Farkle:</strong> Atılan zarlarda hiç puanlı kombinasyon yoksa o eldeki birikmiş puan yanar ve sıra geçer.
               </p>

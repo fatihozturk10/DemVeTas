@@ -32,61 +32,14 @@ export interface FarkleState {
   notice: string;
 }
 
-export function evaluateFarkleValues(values: number[]): FarkleEvalResult {
-  if (values.length === 0) {
-    return { valid: false, points: 0, labels: [], reason: 'En az 1 puan getiren zar seçmelisin.' };
-  }
+const MULTI_LABELS: Record<number, string> = {
+  3: 'Üçlü',
+  4: 'Dörtlü',
+  5: 'Beşli',
+  6: 'Altılı',
+};
 
-  const counts = [0, 0, 0, 0, 0, 0, 0];
-  for (const v of values) {
-    if (!Number.isInteger(v) || v < 1 || v > 6) {
-      return { valid: false, points: 0, labels: [], reason: 'Geçersiz zar değeri.' };
-    }
-    counts[v]++;
-  }
-
-  // Special 6-dice combinations (checked first for highest score)
-  if (values.length === 6) {
-    // Six of a kind
-    for (let f = 1; f <= 6; f++) {
-      if (counts[f] === 6) {
-        return { valid: true, points: 3000, labels: [`Altılı ${f} (3000)`] };
-      }
-    }
-
-    // Two triplets (2500)
-    const tripletFaces = [1, 2, 3, 4, 5, 6].filter((f) => counts[f] === 3);
-    if (tripletFaces.length === 2) {
-      return { valid: true, points: 2500, labels: ['İki Üçlü (2500)'] };
-    }
-
-    // Straight 1-2-3-4-5-6 (1500)
-    if (
-      counts[1] === 1 &&
-      counts[2] === 1 &&
-      counts[3] === 1 &&
-      counts[4] === 1 &&
-      counts[5] === 1 &&
-      counts[6] === 1
-    ) {
-      return { valid: true, points: 1500, labels: ['Büyük Seri 1–6 (1500)'] };
-    }
-
-    // Four of a kind + a Pair (1500)
-    const hasFour = [1, 2, 3, 4, 5, 6].some((f) => counts[f] === 4);
-    const hasTwo = [1, 2, 3, 4, 5, 6].some((f) => counts[f] === 2);
-    if (hasFour && hasTwo) {
-      return { valid: true, points: 1500, labels: ['Dörtlü + Çift (1500)'] };
-    }
-
-    // Three pairs (1500)
-    const pairCount = [1, 2, 3, 4, 5, 6].filter((f) => counts[f] === 2).length;
-    if (pairCount === 3) {
-      return { valid: true, points: 1500, labels: ['Üç Çift (1500)'] };
-    }
-  }
-
-  // Standard face-by-face scoring; every selected die must contribute points
+function evaluateCountsFaceByFace(counts: number[]): FarkleEvalResult {
   let total = 0;
   const labels: string[] = [];
 
@@ -94,22 +47,13 @@ export function evaluateFarkleValues(values: number[]): FarkleEvalResult {
     const c = counts[f];
     if (c === 0) continue;
 
-    if (c === 5) {
-      total += 2000;
-      labels.push(`Beşli ${f} (2000)`);
-    } else if (c === 4) {
-      if (f === 1) {
-        // 3×1 (1000) + 1 (100) = 1100 so four 1s strictly beats three 1s
-        total += 1100;
-        labels.push(`Dörtlü 1 (1100)`);
-      } else {
-        total += 1000;
-        labels.push(`Dörtlü ${f} (1000)`);
-      }
-    } else if (c === 3) {
-      const pts = f === 1 ? 1000 : f * 100;
+    if (c >= 3) {
+      // Kingdom Come: Deliverance rule: 3 of a kind = (1 -> 1000, 2..6 -> face*100);
+      // each additional matching die doubles the score (4x -> 2×, 5x -> 4×, 6x -> 8×)
+      const base = f === 1 ? 1000 : f * 100;
+      const pts = base * (1 << (c - 3));
       total += pts;
-      labels.push(`Üçlü ${f} (${pts})`);
+      labels.push(`${MULTI_LABELS[c]} ${f} (${pts})`);
     } else if (f === 1) {
       const pts = c * 100;
       total += pts;
@@ -123,26 +67,102 @@ export function evaluateFarkleValues(values: number[]): FarkleEvalResult {
         valid: false,
         points: 0,
         labels: [],
-        reason: `${f} puan getirmiyor (en az üçlü veya özel seri gerekir).`,
+        reason: `${f} puan getirmiyor (en az üçlü veya seri gerekir).`,
       };
     }
-  }
-
-  if (total <= 0) {
-    return { valid: false, points: 0, labels: [], reason: 'Seçilen zarlar puan getirmiyor.' };
   }
 
   return { valid: true, points: total, labels };
 }
 
+export function evaluateFarkleValues(values: number[]): FarkleEvalResult {
+  if (values.length === 0) {
+    return { valid: false, points: 0, labels: [], reason: 'En az 1 puan getiren zar seçmelisin.' };
+  }
+
+  const counts = [0, 0, 0, 0, 0, 0, 0];
+  for (const v of values) {
+    if (!Number.isInteger(v) || v < 1 || v > 6) {
+      return { valid: false, points: 0, labels: [], reason: 'Geçersiz zar değeri.' };
+    }
+    counts[v]++;
+  }
+
+  // Full Straight 1-2-3-4-5-6 (1500)
+  if (
+    values.length === 6 &&
+    counts[1] === 1 &&
+    counts[2] === 1 &&
+    counts[3] === 1 &&
+    counts[4] === 1 &&
+    counts[5] === 1 &&
+    counts[6] === 1
+  ) {
+    return { valid: true, points: 1500, labels: ['Seri 1–6 (1500)'] };
+  }
+
+  // Partial Straight 2-3-4-5-6 (750) — optionally with 1 extra scoring die (e.g. extra 5 -> +50 = 800)
+  if (
+    values.length >= 5 &&
+    counts[2] >= 1 &&
+    counts[3] >= 1 &&
+    counts[4] >= 1 &&
+    counts[5] >= 1 &&
+    counts[6] >= 1
+  ) {
+    const rem = [...counts];
+    for (let f = 2; f <= 6; f++) rem[f]--;
+    const remRes = evaluateCountsFaceByFace(rem);
+    if (remRes.valid) {
+      return {
+        valid: true,
+        points: 750 + remRes.points,
+        labels: ['Seri 2–6 (750)', ...remRes.labels],
+      };
+    }
+  }
+
+  // Partial Straight 1-2-3-4-5 (500) — optionally with 1 extra scoring die (extra 1 -> 600, extra 5 -> 550)
+  if (
+    values.length >= 5 &&
+    counts[1] >= 1 &&
+    counts[2] >= 1 &&
+    counts[3] >= 1 &&
+    counts[4] >= 1 &&
+    counts[5] >= 1
+  ) {
+    const rem = [...counts];
+    for (let f = 1; f <= 5; f++) rem[f]--;
+    const remRes = evaluateCountsFaceByFace(rem);
+    if (remRes.valid) {
+      return {
+        valid: true,
+        points: 500 + remRes.points,
+        labels: ['Seri 1–5 (500)', ...remRes.labels],
+      };
+    }
+  }
+
+  // Standard KCD face-by-face scoring; every selected die must contribute points
+  const res = evaluateCountsFaceByFace(counts);
+  if (!res.valid || res.points <= 0) {
+    return {
+      valid: false,
+      points: 0,
+      labels: [],
+      reason: res.reason ?? 'Seçilen zarlar puan getirmiyor.',
+    };
+  }
+  return res;
+}
+
 export function hasAnyScoringCombination(values: number[]): boolean {
   if (values.length === 0) return false;
-  if (values.length === 6 && evaluateFarkleValues(values).valid) return true;
-
   const counts = [0, 0, 0, 0, 0, 0, 0];
   for (const v of values) {
     counts[v]++;
   }
+  // Any 1, any 5 (which also covers all KCD straights 1-5, 2-6, 1-6), or 3+ of a kind
   if (counts[1] > 0 || counts[5] > 0) return true;
   for (let f = 2; f <= 6; f++) {
     if (counts[f] >= 3) return true;
@@ -154,17 +174,54 @@ export function getBestScoringDiceIds(dice: FarkleDie[]): number[] {
   const unlocked = dice.filter((d) => !d.locked);
   if (unlocked.length === 0) return [];
 
-  // Check if all unlocked dice form a valid scoring set (covers all 6-dice specials too)
+  const candidates: number[][] = [];
+
+  // 1. All unlocked dice if valid as-is (covers 1-6 straight, 5-straight + 1/5, double triples, etc.)
   if (evaluateFarkleValues(unlocked.map((d) => d.value)).valid) {
-    return unlocked.map((d) => d.id);
+    candidates.push(unlocked.map((d) => d.id));
   }
 
+  // 2. Partial straight 2-6 (+ any extra scoring 1/5)
+  const pickStraight = (start: number, end: number) => {
+    const pickedIds: number[] = [];
+    const used = new Set<number>();
+    for (let f = start; f <= end; f++) {
+      const match = unlocked.find((d) => d.value === f && !used.has(d.id));
+      if (!match) return;
+      used.add(match.id);
+      pickedIds.push(match.id);
+    }
+    for (const d of unlocked) {
+      if (!used.has(d.id) && (d.value === 1 || d.value === 5)) {
+        pickedIds.push(d.id);
+      }
+    }
+    candidates.push(pickedIds);
+  };
+  pickStraight(2, 6);
+  pickStraight(1, 5);
+
+  // 3. Standard face-by-face scoring dice (1s, 5s, and 3+ of a kind)
   const counts = [0, 0, 0, 0, 0, 0, 0];
   for (const d of unlocked) counts[d.value]++;
-
-  return unlocked
+  const standardIds = unlocked
     .filter((d) => d.value === 1 || d.value === 5 || counts[d.value] >= 3)
     .map((d) => d.id);
+  if (standardIds.length > 0) candidates.push(standardIds);
+
+  let bestIds: number[] = [];
+  let bestPts = -1;
+  for (const ids of candidates) {
+    const vals = ids
+      .map((id) => unlocked.find((d) => d.id === id)?.value)
+      .filter((v): v is number => typeof v === 'number');
+    const ev = evaluateFarkleValues(vals);
+    if (ev.valid && (ev.points > bestPts || (ev.points === bestPts && ids.length > bestIds.length))) {
+      bestPts = ev.points;
+      bestIds = ids;
+    }
+  }
+  return bestIds;
 }
 
 function rollDie(): number {

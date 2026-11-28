@@ -6,7 +6,10 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
+  CAFE_EMOTES,
   CAFE_TABLES,
+  CAFE_TRACKS,
+  DEFAULT_BATTLESHIP_OPTIONS,
   DEFAULT_DOST_KAZIGI_OPTIONS,
   DEFAULT_EXQUISITE_CORPSE_OPTIONS,
   DEFAULT_FAKE_ARTIST_OPTIONS,
@@ -20,7 +23,11 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
   type AvatarConfig,
+  type BattleshipOptions,
+  type BoardGameType,
+  type CafeEmoteId,
   type CafePlayer,
+  type CafeTrackId,
   type CardGameType,
   type ClientMessage,
   type DiceGameType,
@@ -34,6 +41,7 @@ import {
   type PictionaryOptions,
   type PistiOptions,
   type ReversiOptions,
+  type RoomMusicState,
   type RoomSnapshot,
   type ScribbleArtOptions,
   type ServerMessage,
@@ -47,6 +55,18 @@ import {
   type ChessMove,
   type ChessState,
 } from './src/shared/chess.ts';
+import {
+  applyTurkishCheckersMove,
+  createInitialTurkishCheckersState,
+  resignTurkishCheckers,
+  type TurkishCheckersState,
+} from './src/shared/turkishCheckers.ts';
+import {
+  applyBattleshipAction,
+  createInitialBattleshipState,
+  projectBattleshipState,
+  type BattleshipFullState,
+} from './src/shared/battleship.ts';
 import {
   applyTavlaMove,
   createInitialTavlaState,
@@ -133,6 +153,7 @@ interface ServerRoom {
   sessionTokens: Map<string, string>;
   disconnectTimers: Map<string, ReturnType<typeof setTimeout>>;
   tables: Record<string, TableSession>;
+  music: RoomMusicState;
   emptySince: number | null;
 }
 
@@ -160,8 +181,12 @@ function createInitialTables(): Record<string, TableSession> {
       gameType: def.gameType,
       seats: Array(def.maxPlayers).fill(null),
       readyPlayerIds: [],
+      spectatorIds: [],
       status: 'open',
       practiceMode: false,
+      boardGame: def.gameType === 'chess' ? 'chess' : undefined,
+      battleshipOptions:
+        def.gameType === 'chess' ? { ...DEFAULT_BATTLESHIP_OPTIONS } : undefined,
       okeyOptions: def.gameType === 'okey101' ? { ...DEFAULT_OKEY101_OPTIONS } : undefined,
       cardGame: def.gameType === 'cards' ? 'pisti' : undefined,
       pistiOptions: def.gameType === 'cards' ? { ...DEFAULT_PISTI_OPTIONS } : undefined,
@@ -196,6 +221,11 @@ function createRoom(): ServerRoom {
     sessionTokens: new Map(),
     disconnectTimers: new Map(),
     tables: createInitialTables(),
+    music: {
+      playing: false,
+      trackId: 'lo_fi',
+      updatedBy: null,
+    },
     emptySince: null,
   };
   rooms.set(code, room);
@@ -214,6 +244,7 @@ function finalizePlayerDeparture(room: ServerRoom, playerId: string) {
   clearDisconnectTimer(room, playerId);
   const player = room.players.get(playerId);
   if (player) {
+    stopSpectating(room, player, false);
     standUpPlayer(room, player);
   }
   room.players.delete(playerId);
@@ -261,26 +292,40 @@ function sanitizeName(raw: unknown): string {
 }
 
 function projectTableForPlayer(table: TableSession, playerId: string): TableSession {
+  const seatIdx = table.seats.indexOf(playerId);
+  const viewerSeat = seatIdx >= 0 ? seatIdx : null;
+  // Never expose solo practice hands/words/fleets to spectators
+  const effectivePractice = table.practiceMode && seatIdx >= 0;
+
+  if (table.gameType === 'chess' && table.boardGame === 'battleship' && table.state) {
+    return {
+      ...table,
+      state: projectBattleshipState(
+        table.state as BattleshipFullState,
+        viewerSeat,
+        effectivePractice
+      ),
+    };
+  }
+
   if (table.gameType === 'okey101' && table.state) {
-    const seatIdx = table.seats.indexOf(playerId);
     return {
       ...table,
       state: projectOkey101State(
         table.state as Okey101FullState,
-        seatIdx >= 0 ? seatIdx : null,
-        table.practiceMode
+        viewerSeat,
+        effectivePractice
       ),
     };
   }
   if (table.gameType === 'cards' && table.state) {
-    const seatIdx = table.seats.indexOf(playerId);
     if (table.cardGame === 'dost_kazigi') {
       return {
         ...table,
         state: projectDostKazigiState(
           table.state as DostKazigiFullState,
-          seatIdx >= 0 ? seatIdx : null,
-          table.practiceMode
+          viewerSeat,
+          effectivePractice
         ),
       };
     }
@@ -288,20 +333,19 @@ function projectTableForPlayer(table: TableSession, playerId: string): TableSess
       ...table,
       state: projectPistiState(
         table.state as PistiFullState,
-        seatIdx >= 0 ? seatIdx : null,
-        table.practiceMode
+        viewerSeat,
+        effectivePractice
       ),
     };
   }
   if (table.gameType === 'pictionary' && table.state) {
-    const seatIdx = table.seats.indexOf(playerId);
     if (table.drawingGame === 'fake_artist') {
       return {
         ...table,
         state: projectFakeArtistState(
           table.state as FakeArtistFullState,
-          seatIdx >= 0 ? seatIdx : null,
-          table.practiceMode
+          viewerSeat,
+          effectivePractice
         ),
       };
     }
@@ -310,8 +354,8 @@ function projectTableForPlayer(table: TableSession, playerId: string): TableSess
         ...table,
         state: projectTelephoneState(
           table.state as TelephoneFullState,
-          seatIdx >= 0 ? seatIdx : null,
-          table.practiceMode
+          viewerSeat,
+          effectivePractice
         ),
       };
     }
@@ -320,8 +364,8 @@ function projectTableForPlayer(table: TableSession, playerId: string): TableSess
         ...table,
         state: projectCorpseState(
           table.state as ExquisiteCorpseFullState,
-          seatIdx >= 0 ? seatIdx : null,
-          table.practiceMode
+          viewerSeat,
+          effectivePractice
         ),
       };
     }
@@ -330,8 +374,8 @@ function projectTableForPlayer(table: TableSession, playerId: string): TableSess
         ...table,
         state: projectScribbleArtState(
           table.state as ScribbleArtFullState,
-          seatIdx >= 0 ? seatIdx : null,
-          table.practiceMode
+          viewerSeat,
+          effectivePractice
         ),
       };
     }
@@ -339,8 +383,8 @@ function projectTableForPlayer(table: TableSession, playerId: string): TableSess
       ...table,
       state: projectPictionaryState(
         table.state as PictionaryFullState,
-        seatIdx >= 0 ? seatIdx : null,
-        table.practiceMode
+        viewerSeat,
+        effectivePractice
       ),
     };
   }
@@ -383,12 +427,19 @@ function buildSnapshotForPlayer(room: ServerRoom, playerId: string): RoomSnapsho
     roomCode: room.code,
     players: Array.from(room.players.values()),
     tables: projectedTables,
+    music: room.music,
   };
 }
 
 function startTableGame(table: TableSession) {
   if (table.gameType === 'chess') {
-    table.state = createInitialChessState();
+    if (table.boardGame === 'turkish_checkers') {
+      table.state = createInitialTurkishCheckersState();
+    } else if (table.boardGame === 'battleship') {
+      table.state = createInitialBattleshipState(table.battleshipOptions);
+    } else {
+      table.state = createInitialChessState();
+    }
   } else if (table.gameType === 'tavla') {
     table.state = createInitialTavlaState();
   } else if (table.gameType === 'mangala') {
@@ -487,6 +538,19 @@ function standUpPlayer(room: ServerRoom, player: CafePlayer) {
   player.seatedTableId = null;
   player.seatIndex = null;
   broadcast(room, { type: 'player:updated', player });
+}
+
+function stopSpectating(room: ServerRoom, player: CafePlayer, notifyPlayer = true) {
+  if (!player.spectatingTableId) return;
+  const table = room.tables[player.spectatingTableId];
+  player.spectatingTableId = null;
+  if (table) {
+    table.spectatorIds = (table.spectatorIds ?? []).filter((id) => id !== player.id);
+    broadcastTable(room, table);
+  }
+  if (notifyPlayer) {
+    broadcast(room, { type: 'player:updated', player });
+  }
 }
 
 // Periodically purge empty rooms after 3 minutes
@@ -715,8 +779,11 @@ async function startServer() {
           drink: 'none',
           seatedTableId: null,
           seatIndex: null,
+          spectatingTableId: null,
           chatText: null,
           chatAt: 0,
+          emoteId: null,
+          emoteAt: 0,
         };
 
         room.emptySince = null;
@@ -741,7 +808,7 @@ async function startServer() {
       if (!player) return;
 
       if (msg.type === 'player:move') {
-        if (player.seatedTableId) return;
+        if (player.seatedTableId || player.spectatingTableId) return;
         const x = Number(msg.x);
         const y = Number(msg.y);
         const facing = Number(msg.facing);
@@ -782,6 +849,43 @@ async function startServer() {
         return;
       }
 
+      if (msg.type === 'player:emote') {
+        const valid = CAFE_EMOTES.some((e) => e.id === msg.emoteId);
+        if (!valid) return;
+        const now = Date.now();
+        if (now - (player.emoteAt ?? 0) < 450) return;
+        const emoteId = msg.emoteId as CafeEmoteId;
+        player.emoteId = emoteId;
+        player.emoteAt = now;
+        broadcast(currentRoom, {
+          type: 'player:emote',
+          playerId: player.id,
+          emoteId,
+          at: now,
+        });
+        return;
+      }
+
+      if (msg.type === 'room:music') {
+        let changed = false;
+        if (typeof msg.trackId === 'string' && CAFE_TRACKS.some((t) => t.id === msg.trackId)) {
+          currentRoom.music.trackId = msg.trackId as CafeTrackId;
+          changed = true;
+        }
+        if (typeof msg.playing === 'boolean') {
+          currentRoom.music.playing = msg.playing;
+          changed = true;
+        }
+        if (changed) {
+          currentRoom.music.updatedBy = player.name;
+          broadcast(currentRoom, {
+            type: 'room:music',
+            music: { ...currentRoom.music },
+          });
+        }
+        return;
+      }
+
       if (msg.type === 'table:sit') {
         const def = CAFE_TABLES.find((t) => t.id === msg.tableId);
         const table = currentRoom.tables[msg.tableId];
@@ -819,6 +923,9 @@ async function startServer() {
           return;
         }
 
+        if (player.spectatingTableId) {
+          stopSpectating(currentRoom, player, false);
+        }
         if (player.seatedTableId) {
           standUpPlayer(currentRoom, player);
         }
@@ -837,7 +944,44 @@ async function startServer() {
       }
 
       if (msg.type === 'table:leave') {
+        if (player.spectatingTableId) {
+          stopSpectating(currentRoom, player, true);
+        }
         standUpPlayer(currentRoom, player);
+        return;
+      }
+
+      if (msg.type === 'table:spectate') {
+        const def = CAFE_TABLES.find((t) => t.id === msg.tableId);
+        const table = currentRoom.tables[msg.tableId];
+        if (!def || !table) return;
+
+        // Already seated or already spectating this table
+        if (player.seatedTableId === table.tableId || player.spectatingTableId === table.tableId) {
+          return;
+        }
+
+        if (player.seatedTableId) {
+          standUpPlayer(currentRoom, player);
+        }
+        if (player.spectatingTableId) {
+          stopSpectating(currentRoom, player, false);
+        }
+
+        const list = table.spectatorIds ?? [];
+        if (!list.includes(player.id)) {
+          table.spectatorIds = [...list, player.id];
+        }
+        player.spectatingTableId = table.tableId;
+        player.moving = false;
+
+        broadcast(currentRoom, { type: 'player:updated', player });
+        broadcastTable(currentRoom, table);
+        return;
+      }
+
+      if (msg.type === 'table:stop_spectate') {
+        stopSpectating(currentRoom, player, true);
         return;
       }
 
@@ -888,6 +1032,37 @@ async function startServer() {
         if (!player.seatedTableId) return;
         const table = currentRoom.tables[player.seatedTableId];
         if (!table || table.status !== 'open') return;
+
+        if (table.gameType === 'chess') {
+          let changed = false;
+          if (
+            msg.boardGame === 'chess' ||
+            msg.boardGame === 'turkish_checkers' ||
+            msg.boardGame === 'battleship'
+          ) {
+            table.boardGame = msg.boardGame as BoardGameType;
+            changed = true;
+          }
+          if (msg.battleshipOptions) {
+            const prev: BattleshipOptions = table.battleshipOptions ?? {
+              ...DEFAULT_BATTLESHIP_OPTIONS,
+            };
+            const inc = msg.battleshipOptions;
+            table.battleshipOptions = {
+              extraTurnOnHit:
+                typeof inc.extraTurnOnHit === 'boolean'
+                  ? inc.extraTurnOnHit
+                  : prev.extraTurnOnHit,
+              noTouch: typeof inc.noTouch === 'boolean' ? inc.noTouch : prev.noTouch,
+            };
+            changed = true;
+          }
+          if (changed) {
+            table.readyPlayerIds = [];
+            broadcastTable(currentRoom, table);
+          }
+          return;
+        }
 
         if (table.gameType === 'okey101' && msg.options) {
           const incoming = msg.options;
@@ -1155,6 +1330,45 @@ async function startServer() {
         const allowAny = table.practiceMode;
 
         if (table.gameType === 'chess') {
+          if (table.boardGame === 'battleship') {
+            const state = table.state as BattleshipFullState;
+            const res = applyBattleshipAction(state, player.seatIndex, action, allowAny);
+            if (res.error) {
+              sendMsg(ws, { type: 'toast', message: res.error });
+              return;
+            }
+            table.state = res.state;
+            if (res.state.phase === 'finished') table.status = 'finished';
+            broadcastTable(currentRoom, table);
+            return;
+          }
+
+          if (table.boardGame === 'turkish_checkers') {
+            const state = table.state as TurkishCheckersState;
+            if (action.kind === 'resign') {
+              table.state = resignTurkishCheckers(state, player.seatIndex);
+              table.status = 'finished';
+              broadcastTable(currentRoom, table);
+              return;
+            }
+            const from = Array.isArray(action.from)
+              ? ([Number(action.from[0]), Number(action.from[1])] as [number, number])
+              : null;
+            const to = Array.isArray(action.to)
+              ? ([Number(action.to[0]), Number(action.to[1])] as [number, number])
+              : null;
+            if (!from || !to) return;
+            const res = applyTurkishCheckersMove(state, player.seatIndex, from, to, allowAny);
+            if (res.error) {
+              sendMsg(ws, { type: 'toast', message: res.error });
+              return;
+            }
+            table.state = res.state;
+            if (res.state.winner) table.status = 'finished';
+            broadcastTable(currentRoom, table);
+            return;
+          }
+
           const state = table.state as ChessState;
           if (action.kind === 'resign') {
             table.state = resignChess(state, player.seatIndex);

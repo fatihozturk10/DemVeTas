@@ -1,10 +1,17 @@
 import { DEFAULT_EXQUISITE_CORPSE_OPTIONS, type ExquisiteCorpseOptions } from './types.ts';
+import {
+  resolveStrokeTool,
+  sanitizeDrawTool,
+  type DrawToolKind,
+} from './drawingTools.ts';
 
 export interface CorpseStroke {
   id: string;
   color: string;
   size: number;
   eraser?: boolean;
+  tool?: DrawToolKind;
+  filled?: boolean;
   points: [number, number][];
 }
 
@@ -131,16 +138,87 @@ function sanitizeStrokes(raw: unknown): CorpseStroke[] {
       typeof s.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(s.color)
         ? s.color
         : '#1c1917';
-    const size = Math.max(2, Math.min(28, Number(s.size) || 8));
+    const size = Math.max(1, Math.min(64, Number(s.size) || 8));
+    const tool = sanitizeDrawTool(s.tool, Boolean(s.eraser));
     out.push({
       id: typeof s.id === 'string' ? s.id.slice(0, 40) : `cp-${out.length}`,
       color,
       size,
-      eraser: Boolean(s.eraser),
+      eraser: Boolean(s.eraser) || tool === 'eraser',
+      tool,
+      filled: Boolean(s.filled),
       points,
     });
   }
   return out;
+}
+
+function strokeToSeamPolyline(stroke: CorpseStroke): [number, number][] {
+  const tool = resolveStrokeTool(stroke);
+  const pts = stroke.points;
+  if (tool === 'fill' || pts.length === 0) return [];
+  if (tool === 'freehand' || tool === 'eraser' || tool === 'line') return pts;
+  if (pts.length < 2) return pts;
+
+  const p0 = pts[0];
+  const pEnd = pts[pts.length - 1];
+
+  if (tool === 'curve') {
+    if (pts.length < 3) return [p0, pEnd];
+    const cp = pts[1];
+    const p2 = pts[2];
+    const sampled: [number, number][] = [];
+    const steps = 20;
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const mt = 1 - t;
+      sampled.push([
+        mt * mt * p0[0] + 2 * mt * t * cp[0] + t * t * p2[0],
+        mt * mt * p0[1] + 2 * mt * t * cp[1] + t * t * p2[1],
+      ]);
+    }
+    return sampled;
+  }
+
+  if (tool === 'rect') {
+    const x0 = Math.min(p0[0], pEnd[0]);
+    const x1 = Math.max(p0[0], pEnd[0]);
+    const y0 = Math.min(p0[1], pEnd[1]);
+    const y1 = Math.max(p0[1], pEnd[1]);
+    return [
+      [x0, y0],
+      [x1, y0],
+      [x1, y1],
+      [x0, y1],
+      [x0, y0],
+    ];
+  }
+
+  if (tool === 'triangle') {
+    const topX = (p0[0] + pEnd[0]) / 2;
+    return [
+      [topX, p0[1]],
+      [pEnd[0], pEnd[1]],
+      [p0[0], pEnd[1]],
+      [topX, p0[1]],
+    ];
+  }
+
+  if (tool === 'circle') {
+    const cx = (p0[0] + pEnd[0]) / 2;
+    const cy = (p0[1] + pEnd[1]) / 2;
+    const rx = Math.abs(pEnd[0] - p0[0]) / 2;
+    const ry = Math.abs(pEnd[1] - p0[1]) / 2;
+    const sampled: [number, number][] = [];
+    const steps = 28;
+    for (let i = 0; i <= steps; i++) {
+      const a = (i / steps) * Math.PI * 2;
+      sampled.push([cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]);
+    }
+    return sampled;
+  }
+
+  return pts;
 }
 
 /**
@@ -159,13 +237,15 @@ function clipStrokesToBottomSeam(
     Math.max(0, Math.min(1, Math.round(((y - thresholdY) / seamRatio) * 10000) / 10000));
 
   for (const stroke of strokes) {
-    const pts = stroke.points;
+    const pts = strokeToSeamPolyline(stroke);
     if (pts.length === 0) continue;
 
     if (pts.length === 1) {
       if (pts[0][1] >= thresholdY) {
         result.push({
           ...stroke,
+          tool: stroke.eraser ? 'eraser' : 'freehand',
+          filled: false,
           id: `${stroke.id}-seam-0`,
           points: [[pts[0][0], mapY(pts[0][1])]],
         });
@@ -180,6 +260,8 @@ function clipStrokesToBottomSeam(
       if (currentSegment.length > 0) {
         result.push({
           ...stroke,
+          tool: stroke.eraser ? 'eraser' : 'freehand',
+          filled: false,
           id: `${stroke.id}-seam-${segIdx++}`,
           points: currentSegment,
         });

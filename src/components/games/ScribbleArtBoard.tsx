@@ -4,7 +4,6 @@ import {
   Award,
   Check,
   Clock,
-  Eraser,
   Eye,
   EyeOff,
   Layers,
@@ -21,6 +20,13 @@ import {
   type ScribbleArtClientState,
   type ScribbleStroke,
 } from '../../shared/scribbleArt';
+import {
+  PAPER_BG,
+  drawCurveGuideOverlay,
+  renderDrawOperation,
+} from '../../game/drawingRender';
+import { useLocalDrawingTools } from '../../hooks/useLocalDrawingTools';
+import { DrawingSidebarTools } from './DrawingToolbar';
 import { sound } from '../../game/sound';
 
 interface ScribbleArtBoardProps {
@@ -32,86 +38,10 @@ interface ScribbleArtBoardProps {
   onReturnToLobby: () => void;
 }
 
-const PAPER_BG = '#fffdf8';
 const BASE_INK = '#261b14';
 const HIGHLIGHT_INK = '#e11d48';
 
-const PALETTE: { color: string; label: string }[] = [
-  { color: '#1c1917', label: 'Siyah' },
-  { color: '#57534e', label: 'Gri' },
-  { color: '#dc2626', label: 'Kırmızı' },
-  { color: '#ea580c', label: 'Turuncu' },
-  { color: '#eab308', label: 'Sarı' },
-  { color: '#16a34a', label: 'Yeşil' },
-  { color: '#0284c7', label: 'Mavi' },
-  { color: '#7c3aed', label: 'Mor' },
-  { color: '#92400e', label: 'Kahve' },
-  { color: '#db2777', label: 'Pembe' },
-];
-
-const BRUSH_SIZES: { size: number; label: string; dotClass: string }[] = [
-  { size: 4, label: 'İnce', dotClass: 'w-2 h-2' },
-  { size: 9, label: 'Orta', dotClass: 'w-3 h-3' },
-  { size: 18, label: 'Kalın', dotClass: 'w-4 h-4' },
-];
-
 type CompareViewMode = 'full' | 'highlight' | 'scribble_only';
-
-function traceStroke(
-  ctx: CanvasRenderingContext2D,
-  stroke: ScribbleStroke,
-  w: number,
-  h: number,
-  overrideColor?: string,
-  extraWidth = 0
-) {
-  const pts = stroke.points;
-  if (pts.length === 0) return;
-
-  const lineWidth = Math.max(1.5, (stroke.size / 1000) * w + extraWidth);
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = lineWidth;
-
-  if (stroke.eraser && !overrideColor) {
-    ctx.globalCompositeOperation = 'destination-out';
-    ctx.strokeStyle = 'rgba(0,0,0,1)';
-    ctx.fillStyle = 'rgba(0,0,0,1)';
-  } else {
-    ctx.strokeStyle = overrideColor ?? stroke.color;
-    ctx.fillStyle = overrideColor ?? stroke.color;
-  }
-
-  if (pts.length === 1) {
-    ctx.beginPath();
-    ctx.arc(pts[0][0] * w, pts[0][1] * h, lineWidth / 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0] * w, pts[0][1] * h);
-
-  if (pts.length === 2) {
-    ctx.lineTo(pts[1][0] * w, pts[1][1] * h);
-  } else {
-    for (let i = 1; i < pts.length - 1; i++) {
-      const cx = pts[i][0] * w;
-      const cy = pts[i][1] * h;
-      const nx = pts[i + 1][0] * w;
-      const ny = pts[i + 1][1] * h;
-      ctx.quadraticCurveTo(cx, cy, (cx + nx) / 2, (cy + ny) / 2);
-    }
-    const last = pts[pts.length - 1];
-    ctx.lineTo(last[0] * w, last[1] * h);
-  }
-
-  ctx.stroke();
-  ctx.restore();
-}
 
 function renderCompositeScene(
   canvas: HTMLCanvasElement,
@@ -125,6 +55,7 @@ function renderCompositeScene(
   options: {
     viewMode: CompareViewMode;
     hideOwnStrokes?: boolean;
+    isCurveBending?: boolean;
   }
 ) {
   const pxW = Math.floor(cssW * dpr);
@@ -147,7 +78,7 @@ function renderCompositeScene(
   ctx.fillStyle = PAPER_BG;
   ctx.fillRect(0, 0, cssW, cssH);
 
-  // Layer 1: Artist strokes on isolated transparent layer (so eraser never touches base scribble)
+  // Layer 1: Artist strokes on isolated canvas (flood fill respects base scribble walls, eraser wipes to PAPER_BG)
   if (options.viewMode !== 'scribble_only') {
     if (options.hideOwnStrokes) {
       if (activeStroke && activeStroke.points.length > 0) {
@@ -164,15 +95,31 @@ function renderCompositeScene(
         ctx.restore();
       }
     } else {
+      const hasFill =
+        artStrokes.some((s) => s.tool === 'fill') || activeStroke?.tool === 'fill';
+
       offCtx.setTransform(1, 0, 0, 1, 0, 0);
       offCtx.clearRect(0, 0, pxW, pxH);
       offCtx.save();
       offCtx.scale(dpr, dpr);
+      offCtx.fillStyle = PAPER_BG;
+      offCtx.fillRect(0, 0, cssW, cssH);
+
+      // Seed base scribble boundaries before artist ops when flood fill is used so fill stops cleanly at scribble lines
+      if (hasFill && baseScribble.length > 0) {
+        for (const bs of baseScribble) {
+          renderDrawOperation(offCtx, bs, cssW, cssH, {
+            dpr,
+            overrideColor: BASE_INK,
+          });
+        }
+      }
+
       for (const s of artStrokes) {
-        traceStroke(offCtx, s, cssW, cssH);
+        renderDrawOperation(offCtx, s, cssW, cssH, { dpr, eraserFill: PAPER_BG });
       }
       if (activeStroke) {
-        traceStroke(offCtx, activeStroke, cssW, cssH);
+        renderDrawOperation(offCtx, activeStroke, cssW, cssH, { dpr, eraserFill: PAPER_BG });
       }
       offCtx.restore();
 
@@ -186,11 +133,23 @@ function renderCompositeScene(
   // Layer 2: Locked base scribble always sits crisply on top (cannot be erased or hidden)
   for (const bs of baseScribble) {
     if (options.viewMode === 'highlight') {
-      traceStroke(ctx, bs, cssW, cssH, 'rgba(225, 29, 72, 0.28)', 6);
-      traceStroke(ctx, bs, cssW, cssH, HIGHLIGHT_INK, 1.5);
+      renderDrawOperation(ctx, bs, cssW, cssH, {
+        dpr,
+        overrideColor: 'rgba(225, 29, 72, 0.28)',
+        extraWidth: 6,
+      });
+      renderDrawOperation(ctx, bs, cssW, cssH, {
+        dpr,
+        overrideColor: HIGHLIGHT_INK,
+        extraWidth: 1.5,
+      });
     } else {
-      traceStroke(ctx, bs, cssW, cssH, BASE_INK, 0);
+      renderDrawOperation(ctx, bs, cssW, cssH, { dpr, overrideColor: BASE_INK });
     }
+  }
+
+  if (!options.hideOwnStrokes && options.isCurveBending && activeStroke) {
+    drawCurveGuideOverlay(ctx, activeStroke, cssW, cssH);
   }
 
   ctx.restore();
@@ -266,9 +225,6 @@ export function ScribbleArtBoard({
 }: ScribbleArtBoardProps) {
   const [localStrokes, setLocalStrokes] = useState<ScribbleStroke[]>([]);
   const [titleInput, setTitleInput] = useState('');
-  const [brushColor, setBrushColor] = useState('#dc2626');
-  const [brushSize, setBrushSize] = useState(9);
-  const [eraserMode, setEraserMode] = useState(false);
   const [highlightBase, setHighlightBase] = useState(false);
   const [galleryViewMode, setGalleryViewMode] = useState<CompareViewMode>('full');
   const [secondsLeft, setSecondsLeft] = useState(0);
@@ -276,11 +232,46 @@ export function ScribbleArtBoard({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const offscreenRef = useRef<HTMLCanvasElement | null>(null);
   const canvasBoxRef = useRef<HTMLDivElement | null>(null);
-  const activeStrokeRef = useRef<ScribbleStroke | null>(null);
+  const localStrokesRef = useRef<ScribbleStroke[]>([]);
+  localStrokesRef.current = localStrokes;
+  const titleInputRef = useRef<string>(titleInput);
+  titleInputRef.current = titleInput;
+  const redrawRef = useRef<() => void>(() => {});
 
   const clockOffsetRef = useRef<number>(state.serverNow - Date.now());
   const prevStepKeyRef = useRef<string>('');
   const prevPhaseRef = useRef<string>(state.phase);
+
+  const assignment = state.assignment;
+  const mySubmitted = Boolean(assignment?.mySubmitted);
+  const isDrawingPhase = state.phase === 'scribbling' || state.phase === 'transforming';
+  const scribbleLimitReached =
+    state.phase === 'scribbling' && localStrokes.length >= MAX_PLAYER_SCRIBBLE_STROKES;
+  const canDraw = isDrawingPhase && !mySubmitted && !scribbleLimitReached;
+  const hideOwnStrokes = Boolean(
+    state.options.invisibleInk && state.phase === 'transforming'
+  );
+
+  const drawing = useLocalDrawingTools<ScribbleStroke>({
+    idPrefix: 'sa',
+    canDraw,
+    initialColor: '#dc2626',
+    simpleFreehandOnly: state.phase === 'scribbling',
+    simpleColor: BASE_INK,
+    simpleSize: 9,
+    onCommitStroke: (stroke) => {
+      const cap = state.phase === 'scribbling' ? MAX_PLAYER_SCRIBBLE_STROKES : 140;
+      const nextStrokes = [...localStrokesRef.current, stroke].slice(-cap);
+      localStrokesRef.current = nextStrokes;
+      setLocalStrokes(nextStrokes);
+      if (state.phase === 'scribbling') {
+        onAction({ kind: 'save_scribble', strokes: nextStrokes });
+      } else if (state.phase === 'transforming') {
+        onAction({ kind: 'save_art', title: titleInputRef.current, strokes: nextStrokes });
+      }
+    },
+    onRedraw: () => redrawRef.current(),
+  });
 
   const seatLabel = useCallback(
     (seat: number) => {
@@ -317,14 +308,22 @@ export function ScribbleArtBoard({
   useEffect(() => {
     if (stepKey !== prevStepKeyRef.current) {
       prevStepKeyRef.current = stepKey;
-      activeStrokeRef.current = null;
-      setLocalStrokes(state.assignment?.myDraftStrokes ?? []);
+      drawing.cancelActiveStroke();
+      const initial = state.assignment?.myDraftStrokes ?? [];
+      localStrokesRef.current = initial;
+      setLocalStrokes(initial);
       setTitleInput(state.assignment?.myTitle ?? '');
-      setEraserMode(false);
+      drawing.handleSelectTool('freehand');
       setHighlightBase(false);
       setGalleryViewMode('full');
     }
-  }, [stepKey, state.assignment?.myDraftStrokes, state.assignment?.myTitle]);
+  }, [
+    stepKey,
+    state.assignment?.myDraftStrokes,
+    state.assignment?.myTitle,
+    drawing.cancelActiveStroke,
+    drawing.handleSelectTool,
+  ]);
 
   useEffect(() => {
     if (state.phase !== prevPhaseRef.current) {
@@ -336,16 +335,6 @@ export function ScribbleArtBoard({
       prevPhaseRef.current = state.phase;
     }
   }, [state.phase]);
-
-  const assignment = state.assignment;
-  const mySubmitted = Boolean(assignment?.mySubmitted);
-  const isDrawingPhase = state.phase === 'scribbling' || state.phase === 'transforming';
-  const scribbleLimitReached =
-    state.phase === 'scribbling' && localStrokes.length >= MAX_PLAYER_SCRIBBLE_STROKES;
-  const canDraw = isDrawingPhase && !mySubmitted && !scribbleLimitReached;
-  const hideOwnStrokes = Boolean(
-    state.options.invisibleInk && state.phase === 'transforming'
-  );
 
   const redrawCanvas = useCallback(() => {
     const canvas = canvasRef.current;
@@ -371,13 +360,24 @@ export function ScribbleArtBoard({
       dpr,
       baseScribble,
       localStrokes,
-      activeStrokeRef.current,
+      drawing.activeStrokeRef.current,
       {
         viewMode: highlightBase && state.phase === 'transforming' ? 'highlight' : 'full',
         hideOwnStrokes,
+        isCurveBending: drawing.isCurveBendingRef.current === 'bending',
       }
     );
-  }, [state.phase, assignment?.baseScribble, localStrokes, highlightBase, hideOwnStrokes]);
+  }, [
+    state.phase,
+    assignment?.baseScribble,
+    localStrokes,
+    highlightBase,
+    hideOwnStrokes,
+    drawing.activeStrokeRef,
+    drawing.isCurveBendingRef,
+  ]);
+
+  redrawRef.current = redrawCanvas;
 
   useEffect(() => {
     if (isDrawingPhase) {
@@ -393,74 +393,18 @@ export function ScribbleArtBoard({
     return () => obs.disconnect();
   }, [isDrawingPhase, redrawCanvas]);
 
-  const getNormalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
-    const canvas = canvasRef.current;
-    if (!canvas) return [0.5, 0.5];
-    const rect = canvas.getBoundingClientRect();
-    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
-    return [Math.round(x * 10000) / 10000, Math.round(y * 10000) / 10000];
-  };
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!canDraw) return;
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-
-    const pt = getNormalizedPoint(e);
-    const isScribbleStep = state.phase === 'scribbling';
-    activeStrokeRef.current = {
-      id: `sa-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      color: isScribbleStep ? BASE_INK : brushColor,
-      size: isScribbleStep ? 9 : eraserMode ? Math.max(14, brushSize * 1.8) : brushSize,
-      eraser: isScribbleStep ? false : eraserMode,
-      points: [pt],
-    };
-    redrawCanvas();
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const active = activeStrokeRef.current;
-    if (!active || !isDrawingPhase || mySubmitted) return;
-    e.preventDefault();
-
-    const pt = getNormalizedPoint(e);
-    const last = active.points[active.points.length - 1];
-    const dx = pt[0] - last[0];
-    const dy = pt[1] - last[1];
-    if (dx * dx + dy * dy < 0.000008) return;
-
-    active.points.push(pt);
-    redrawCanvas();
-  };
-
-  const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const active = activeStrokeRef.current;
-    if (!active) return;
-
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-
-    activeStrokeRef.current = null;
-    const cap = state.phase === 'scribbling' ? MAX_PLAYER_SCRIBBLE_STROKES : 140;
-    const nextStrokes = [...localStrokes, active].slice(-cap);
-    setLocalStrokes(nextStrokes);
-
-    if (state.phase === 'scribbling') {
-      onAction({ kind: 'save_scribble', strokes: nextStrokes });
-    } else if (state.phase === 'transforming') {
-      onAction({ kind: 'save_art', title: titleInput, strokes: nextStrokes });
-    }
-  };
-
   const handleUndo = () => {
-    if (!isDrawingPhase || mySubmitted || localStrokes.length === 0) return;
-    const next = localStrokes.slice(0, -1);
+    if (!isDrawingPhase || mySubmitted) return;
+    if (drawing.curveBending) {
+      drawing.cancelActiveStroke();
+      return;
+    }
+    if (localStrokesRef.current.length === 0) return;
+    const next = localStrokesRef.current.slice(0, -1);
+    localStrokesRef.current = next;
     setLocalStrokes(next);
-    sound.playWoodTap(300, 0.06);
     if (state.phase === 'scribbling') {
+      sound.playWoodTap(300, 0.06);
       onAction({ kind: 'save_scribble', strokes: next });
     } else {
       onAction({ kind: 'save_art', title: titleInput, strokes: next });
@@ -468,10 +412,13 @@ export function ScribbleArtBoard({
   };
 
   const handleClear = () => {
-    if (!isDrawingPhase || mySubmitted || localStrokes.length === 0) return;
+    if (!isDrawingPhase || mySubmitted) return;
+    drawing.cancelActiveStroke();
+    if (localStrokesRef.current.length === 0) return;
+    localStrokesRef.current = [];
     setLocalStrokes([]);
-    sound.playWoodTap(240, 0.07);
     if (state.phase === 'scribbling') {
+      sound.playWoodTap(240, 0.07);
       onAction({ kind: 'save_scribble', strokes: [] });
     } else {
       onAction({ kind: 'save_art', title: titleInput, strokes: [] });
@@ -479,11 +426,12 @@ export function ScribbleArtBoard({
   };
 
   const handleSubmit = () => {
+    drawing.finalizePendingCurve();
     sound.playWoodTap(520, 0.08);
     if (state.phase === 'scribbling') {
-      onAction({ kind: 'submit_scribble', strokes: localStrokes });
+      onAction({ kind: 'submit_scribble', strokes: localStrokesRef.current });
     } else {
-      onAction({ kind: 'submit_art', title: titleInput, strokes: localStrokes });
+      onAction({ kind: 'submit_art', title: titleInput, strokes: localStrokesRef.current });
     }
   };
 
@@ -571,8 +519,46 @@ export function ScribbleArtBoard({
         </div>
       </div>
 
+      {/* SPECTATOR VIEW DURING PRIVATE DRAWING PHASES */}
+      {isDrawingPhase && state.mySeat === null && (
+        <div className="flex-1 min-h-0 flex items-center justify-center p-3">
+          <div className="w-full max-w-md bg-[#1e130c] border border-amber-300/20 rounded-2xl p-6 text-center shadow-2xl space-y-4">
+            <div className="w-11 h-11 mx-auto rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
+              <Eye className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-display text-xl font-bold text-[#fbf2e4]">
+                Seyirci Modu · Karalamadan Sanat
+              </h3>
+              <p className="text-xs text-amber-200/70">
+                Oyuncular şu an {state.phase === 'scribbling' ? 'karalama çiziyor' : 'eserlerini oluşturuyor'}.
+                Sergi açıldığında tüm eserleri karşılaştırmalı izleyebilirsin!
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+              {state.activeSeats.map((seat) => {
+                const done = state.submittedSeats.includes(seat);
+                return (
+                  <span
+                    key={seat}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-medium ${
+                      done
+                        ? 'bg-emerald-950/50 border-emerald-400/40 text-emerald-300'
+                        : 'bg-[#140c08] border-amber-200/15 text-amber-200/65'
+                    }`}
+                  >
+                    {done && <Check className="w-3 h-3" />}
+                    {seatLabel(seat)}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* DRAWING PHASES: SCRIBBLING OR TRANSFORMING */}
-      {isDrawingPhase && (
+      {isDrawingPhase && state.mySeat !== null && (
         <div className="flex flex-col gap-2 mland:gap-1.5 mland:flex-1 mland:min-h-0">
           {/* Instruction / Title + Submit Row */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 mland:py-1 rounded-xl bg-[#26170f] border border-amber-400/25 shrink-0">
@@ -640,7 +626,7 @@ export function ScribbleArtBoard({
           </div>
 
           {/* Canvas + Sidebar */}
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_225px] mland:grid-cols-[minmax(0,1fr)_185px] gap-2 mland:gap-1.5 mland:flex-1 mland:min-h-0">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_240px] mland:grid-cols-[minmax(0,1fr)_200px] gap-2 mland:gap-1.5 mland:flex-1 mland:min-h-0">
             <div
               ref={canvasBoxRef}
               className={`relative w-full aspect-[16/10] mland:aspect-auto mland:h-full mland:min-h-0 rounded-2xl overflow-hidden border-2 shadow-2xl select-none ${
@@ -650,14 +636,33 @@ export function ScribbleArtBoard({
             >
               <canvas
                 ref={canvasRef}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={finishStroke}
-                onPointerCancel={finishStroke}
+                onPointerDown={drawing.handlePointerDown}
+                onPointerMove={drawing.handlePointerMove}
+                onPointerUp={drawing.handlePointerUp}
+                onPointerCancel={drawing.handlePointerUp}
                 className={`block w-full h-full touch-none ${
-                  canDraw ? 'cursor-crosshair' : 'cursor-default'
+                  !canDraw
+                    ? 'cursor-default'
+                    : state.phase === 'transforming' && drawing.tool === 'eraser'
+                    ? 'cursor-cell'
+                    : state.phase === 'transforming' && drawing.tool === 'fill'
+                    ? 'cursor-pointer'
+                    : 'cursor-crosshair'
                 }`}
               />
+
+              {drawing.curveBending && canDraw && state.phase === 'transforming' && (
+                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1 rounded-full bg-[#1a110b]/92 border border-amber-400/60 text-[11px] font-semibold text-amber-200 shadow-lg">
+                  <span>Falso ver: çizgiyi çekip eğ</span>
+                  <button
+                    type="button"
+                    onClick={() => drawing.finalizePendingCurve()}
+                    className="px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-[#180f0a] font-bold text-[10px]"
+                  >
+                    Sabitle
+                  </button>
+                </div>
+              )}
 
               {hideOwnStrokes && !mySubmitted && (
                 <div className="pointer-events-none absolute top-2 left-2 flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-violet-950/85 border border-violet-400/50 text-[11px] font-semibold text-violet-100 shadow">
@@ -696,92 +701,21 @@ export function ScribbleArtBoard({
               <div className="space-y-2.5 mland:space-y-1.5">
                 {state.phase === 'transforming' ? (
                   <>
-                    <div className="space-y-1">
-                      <div className="text-[11px] font-semibold text-amber-200/65">Renkler</div>
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {PALETTE.map((p) => {
-                          const active = !eraserMode && brushColor === p.color;
-                          return (
-                            <button
-                              key={p.color}
-                              type="button"
-                              disabled={mySubmitted}
-                              onClick={() => {
-                                setBrushColor(p.color);
-                                setEraserMode(false);
-                              }}
-                              title={p.label}
-                              className={`h-7 mland:h-6 rounded-lg border transition-transform ${
-                                active
-                                  ? 'scale-105 ring-2 ring-amber-400 border-white'
-                                  : 'border-white/20 hover:scale-105'
-                              }`}
-                              style={{ backgroundColor: p.color }}
-                            />
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="space-y-1">
-                      <div className="text-[11px] font-semibold text-amber-200/65">
-                        Kalem Boyutu
-                      </div>
-                      <div className="grid grid-cols-3 gap-1">
-                        {BRUSH_SIZES.map((b) => (
-                          <button
-                            key={b.size}
-                            type="button"
-                            disabled={mySubmitted}
-                            onClick={() => setBrushSize(b.size)}
-                            className={`py-1.5 mland:py-1 rounded-lg border flex flex-col items-center justify-center ${
-                              brushSize === b.size
-                                ? 'bg-amber-500/25 border-amber-400 text-amber-100'
-                                : 'bg-[#140c08] border-amber-200/12 text-amber-200/65'
-                            }`}
-                          >
-                            <span
-                              className={`${b.dotClass} rounded-full`}
-                              style={{ backgroundColor: eraserMode ? '#e7e5e4' : brushColor }}
-                            />
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-3 gap-1">
-                      <button
-                        type="button"
-                        disabled={mySubmitted}
-                        onClick={() => setEraserMode((v) => !v)}
-                        title="Silgi (Karalamayı Silmez)"
-                        className={`py-2 mland:py-1 rounded-lg border flex items-center justify-center ${
-                          eraserMode
-                            ? 'bg-amber-500 text-[#180f0a] border-amber-300'
-                            : 'bg-[#140c08] border-amber-200/15 text-amber-100 hover:bg-[#2a1a10]'
-                        }`}
-                      >
-                        <Eraser className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={mySubmitted || localStrokes.length === 0}
-                        onClick={handleUndo}
-                        title="Geri Al"
-                        className="py-2 mland:py-1 rounded-lg border bg-[#140c08] border-amber-200/15 text-amber-100 hover:bg-[#2a1a10] disabled:opacity-40 flex items-center justify-center"
-                      >
-                        <Undo2 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={mySubmitted || localStrokes.length === 0}
-                        onClick={handleClear}
-                        title="Çizimimi Temizle"
-                        className="py-2 mland:py-1 rounded-lg border bg-[#140c08] border-amber-200/15 text-red-200 hover:bg-red-950/50 disabled:opacity-40 flex items-center justify-center"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+                    <DrawingSidebarTools
+                      tool={drawing.tool}
+                      color={drawing.brushColor}
+                      brushSize={drawing.brushSize}
+                      shapeFilled={drawing.shapeFilled}
+                      disabled={mySubmitted}
+                      canUndo={localStrokes.length > 0 || drawing.curveBending}
+                      canClear={localStrokes.length > 0 || drawing.curveBending}
+                      onSelectTool={drawing.handleSelectTool}
+                      onSelectColor={drawing.setBrushColor}
+                      onSelectBrushSize={drawing.setBrushSize}
+                      onToggleShapeFilled={drawing.toggleShapeFilled}
+                      onUndo={handleUndo}
+                      onClear={handleClear}
+                    />
 
                     <button
                       type="button"

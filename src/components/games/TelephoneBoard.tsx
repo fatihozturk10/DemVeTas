@@ -5,7 +5,6 @@ import {
   Check,
   Clock,
   Dices,
-  Eraser,
   Eye,
   EyeOff,
   Paintbrush,
@@ -14,14 +13,19 @@ import {
   Send,
   SlidersHorizontal,
   Sparkles,
-  Trash2,
-  Undo2,
 } from 'lucide-react';
 import {
   RANDOM_TELEPHONE_PROMPTS,
   type TelephoneClientState,
   type TelephoneStroke,
 } from '../../shared/telephone';
+import {
+  PAPER_BG,
+  drawCurveGuideOverlay,
+  renderDrawOperation,
+} from '../../game/drawingRender';
+import { useLocalDrawingTools } from '../../hooks/useLocalDrawingTools';
+import { DrawingSidebarTools } from './DrawingToolbar';
 import { sound } from '../../game/sound';
 
 interface TelephoneBoardProps {
@@ -31,75 +35,6 @@ interface TelephoneBoardProps {
   onAction: (action: Record<string, unknown>) => void;
   onRematch: () => void;
   onReturnToLobby: () => void;
-}
-
-const PAPER_BG = '#fffdf8';
-
-const PALETTE: { color: string; label: string }[] = [
-  { color: '#1c1917', label: 'Siyah' },
-  { color: '#57534e', label: 'Gri' },
-  { color: '#dc2626', label: 'Kırmızı' },
-  { color: '#ea580c', label: 'Turuncu' },
-  { color: '#eab308', label: 'Sarı' },
-  { color: '#16a34a', label: 'Yeşil' },
-  { color: '#0284c7', label: 'Mavi' },
-  { color: '#7c3aed', label: 'Mor' },
-  { color: '#92400e', label: 'Kahve' },
-  { color: '#db2777', label: 'Pembe' },
-];
-
-const BRUSH_SIZES: { size: number; label: string; dotClass: string }[] = [
-  { size: 4, label: 'İnce', dotClass: 'w-2 h-2' },
-  { size: 9, label: 'Orta', dotClass: 'w-3 h-3' },
-  { size: 18, label: 'Kalın', dotClass: 'w-4 h-4' },
-];
-
-function renderStroke(
-  ctx: CanvasRenderingContext2D,
-  stroke: TelephoneStroke,
-  w: number,
-  h: number
-) {
-  const pts = stroke.points;
-  if (pts.length === 0) return;
-
-  const lineWidth = Math.max(1.5, (stroke.size / 1000) * w);
-  const strokeStyle = stroke.eraser ? PAPER_BG : stroke.color;
-
-  ctx.save();
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = lineWidth;
-  ctx.strokeStyle = strokeStyle;
-  ctx.fillStyle = strokeStyle;
-
-  if (pts.length === 1) {
-    ctx.beginPath();
-    ctx.arc(pts[0][0] * w, pts[0][1] * h, lineWidth / 2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    return;
-  }
-
-  ctx.beginPath();
-  ctx.moveTo(pts[0][0] * w, pts[0][1] * h);
-
-  if (pts.length === 2) {
-    ctx.lineTo(pts[1][0] * w, pts[1][1] * h);
-  } else {
-    for (let i = 1; i < pts.length - 1; i++) {
-      const cx = pts[i][0] * w;
-      const cy = pts[i][1] * h;
-      const nx = pts[i + 1][0] * w;
-      const ny = pts[i + 1][1] * h;
-      ctx.quadraticCurveTo(cx, cy, (cx + nx) / 2, (cy + ny) / 2);
-    }
-    const last = pts[pts.length - 1];
-    ctx.lineTo(last[0] * w, last[1] * h);
-  }
-
-  ctx.stroke();
-  ctx.restore();
 }
 
 function StaticSketchCanvas({
@@ -135,7 +70,7 @@ function StaticSketchCanvas({
     ctx.fillRect(0, 0, cssW, cssH);
 
     for (const s of strokes) {
-      renderStroke(ctx, s, cssW, cssH);
+      renderDrawOperation(ctx, s, cssW, cssH, { dpr });
     }
     ctx.restore();
   }, [strokes]);
@@ -178,20 +113,38 @@ export function TelephoneBoard({
 }: TelephoneBoardProps) {
   const [textInput, setTextInput] = useState('');
   const [localStrokes, setLocalStrokes] = useState<TelephoneStroke[]>([]);
-  const [brushColor, setBrushColor] = useState('#1c1917');
-  const [brushSize, setBrushSize] = useState(9);
-  const [eraserMode, setEraserMode] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasBoxRef = useRef<HTMLDivElement | null>(null);
-  const activeStrokeRef = useRef<TelephoneStroke | null>(null);
   const revealEndRef = useRef<HTMLDivElement | null>(null);
+  const localStrokesRef = useRef<TelephoneStroke[]>([]);
+  localStrokesRef.current = localStrokes;
+  const redrawRef = useRef<() => void>(() => {});
 
   const clockOffsetRef = useRef<number>(state.serverNow - Date.now());
   const prevStepKeyRef = useRef<string>('');
   const prevPhaseRef = useRef<string>(state.phase);
   const draftTimerRef = useRef<number | null>(null);
+
+  const assignment = state.assignment;
+  const mySubmitted = Boolean(assignment?.mySubmitted);
+  const canDraw = state.phase === 'playing' && state.stepKind === 'draw' && !mySubmitted;
+  const hideOwnStrokes = Boolean(
+    state.options.invisibleInk && state.phase === 'playing' && state.stepKind === 'draw'
+  );
+
+  const drawing = useLocalDrawingTools<TelephoneStroke>({
+    idPrefix: 'tp',
+    canDraw,
+    onCommitStroke: (stroke) => {
+      const nextStrokes = [...localStrokesRef.current, stroke].slice(-120);
+      localStrokesRef.current = nextStrokes;
+      setLocalStrokes(nextStrokes);
+      onAction({ kind: 'save_draft_drawing', strokes: nextStrokes });
+    },
+    onRedraw: () => redrawRef.current(),
+  });
 
   const seatLabel = useCallback(
     (seat: number) => {
@@ -231,16 +184,24 @@ export function TelephoneBoard({
   useEffect(() => {
     if (stepKey !== prevStepKeyRef.current) {
       prevStepKeyRef.current = stepKey;
-      activeStrokeRef.current = null;
+      drawing.cancelActiveStroke();
       if (draftTimerRef.current) {
         window.clearTimeout(draftTimerRef.current);
         draftTimerRef.current = null;
       }
       setTextInput(state.assignment?.myDraftText ?? '');
-      setLocalStrokes(state.assignment?.myDraftStrokes ?? []);
-      setEraserMode(false);
+      const initial = state.assignment?.myDraftStrokes ?? [];
+      localStrokesRef.current = initial;
+      setLocalStrokes(initial);
+      drawing.handleSelectTool('freehand');
     }
-  }, [stepKey, state.assignment?.myDraftText, state.assignment?.myDraftStrokes]);
+  }, [
+    stepKey,
+    state.assignment?.myDraftText,
+    state.assignment?.myDraftStrokes,
+    drawing.cancelActiveStroke,
+    drawing.handleSelectTool,
+  ]);
 
   // Audio cue on reveal or step transitions
   useEffect(() => {
@@ -256,13 +217,6 @@ export function TelephoneBoard({
       revealEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     }
   }, [state.phase, state.revealAlbumIndex, state.revealEntryIndex]);
-
-  const assignment = state.assignment;
-  const mySubmitted = Boolean(assignment?.mySubmitted);
-  const canDraw = state.phase === 'playing' && state.stepKind === 'draw' && !mySubmitted;
-  const hideOwnStrokes = Boolean(
-    state.options.invisibleInk && state.phase === 'playing' && state.stepKind === 'draw'
-  );
 
   // Render active drawing canvas
   const redrawCanvas = useCallback(() => {
@@ -288,11 +242,11 @@ export function TelephoneBoard({
     ctx.fillStyle = PAPER_BG;
     ctx.fillRect(0, 0, cssW, cssH);
 
+    const active = drawing.activeStrokeRef.current;
     if (hideOwnStrokes) {
-      const active = activeStrokeRef.current;
       if (active && active.points.length > 0) {
         const tip = active.points[active.points.length - 1];
-        const tipR = Math.max(6, ((active.size / 1000) * cssW) * 0.85);
+        const tipR = Math.max(6, (active.size / 1000) * cssW * 0.85);
         ctx.save();
         ctx.beginPath();
         ctx.arc(tip[0] * cssW, tip[1] * cssH, tipR, 0, Math.PI * 2);
@@ -305,14 +259,19 @@ export function TelephoneBoard({
       }
     } else {
       for (const s of localStrokes) {
-        renderStroke(ctx, s, cssW, cssH);
+        renderDrawOperation(ctx, s, cssW, cssH, { dpr });
       }
-      if (activeStrokeRef.current) {
-        renderStroke(ctx, activeStrokeRef.current, cssW, cssH);
+      if (active) {
+        renderDrawOperation(ctx, active, cssW, cssH, { dpr });
+        if (drawing.isCurveBendingRef.current === 'bending') {
+          drawCurveGuideOverlay(ctx, active, cssW, cssH);
+        }
       }
     }
     ctx.restore();
-  }, [localStrokes, hideOwnStrokes]);
+  }, [localStrokes, hideOwnStrokes, drawing.activeStrokeRef, drawing.isCurveBendingRef]);
+
+  redrawRef.current = redrawCanvas;
 
   useEffect(() => {
     if (state.phase === 'playing' && state.stepKind === 'draw') {
@@ -328,74 +287,25 @@ export function TelephoneBoard({
     return () => observer.disconnect();
   }, [state.phase, state.stepKind, redrawCanvas]);
 
-  const getNormalizedPoint = (e: React.PointerEvent<HTMLCanvasElement>): [number, number] => {
-    const canvas = canvasRef.current;
-    if (!canvas) return [0.5, 0.5];
-    const rect = canvas.getBoundingClientRect();
-    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
-    return [Math.round(x * 10000) / 10000, Math.round(y * 10000) / 10000];
-  };
-
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!canDraw) return;
-    if (e.button !== 0 && e.pointerType === 'mouse') return;
-
-    e.preventDefault();
-    e.currentTarget.setPointerCapture(e.pointerId);
-
-    const pt = getNormalizedPoint(e);
-    activeStrokeRef.current = {
-      id: `tp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 5)}`,
-      color: brushColor,
-      size: eraserMode ? Math.max(14, brushSize * 1.8) : brushSize,
-      eraser: eraserMode,
-      points: [pt],
-    };
-    redrawCanvas();
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const active = activeStrokeRef.current;
-    if (!active || !canDraw) return;
-    e.preventDefault();
-
-    const pt = getNormalizedPoint(e);
-    const last = active.points[active.points.length - 1];
-    const dx = pt[0] - last[0];
-    const dy = pt[1] - last[1];
-    if (dx * dx + dy * dy < 0.000008) return;
-
-    active.points.push(pt);
-    redrawCanvas();
-  };
-
-  const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const active = activeStrokeRef.current;
-    if (!active) return;
-
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
-
-    activeStrokeRef.current = null;
-    const nextStrokes = [...localStrokes, active].slice(-120);
-    setLocalStrokes(nextStrokes);
-    onAction({ kind: 'save_draft_drawing', strokes: nextStrokes });
-  };
-
   const handleUndo = () => {
-    if (!canDraw || localStrokes.length === 0) return;
-    const next = localStrokes.slice(0, -1);
+    if (!canDraw) return;
+    if (drawing.curveBending) {
+      drawing.cancelActiveStroke();
+      return;
+    }
+    if (localStrokesRef.current.length === 0) return;
+    const next = localStrokesRef.current.slice(0, -1);
+    localStrokesRef.current = next;
     setLocalStrokes(next);
-    sound.playWoodTap(300, 0.06);
     onAction({ kind: 'save_draft_drawing', strokes: next });
   };
 
   const handleClear = () => {
-    if (!canDraw || localStrokes.length === 0) return;
+    if (!canDraw) return;
+    drawing.cancelActiveStroke();
+    if (localStrokesRef.current.length === 0) return;
+    localStrokesRef.current = [];
     setLocalStrokes([]);
-    sound.playWoodTap(240, 0.07);
     onAction({ kind: 'save_draft_drawing', strokes: [] });
   };
 
@@ -428,8 +338,9 @@ export function TelephoneBoard({
   };
 
   const handleSubmitDrawing = () => {
+    drawing.finalizePendingCurve();
     sound.playWoodTap(520, 0.08);
-    onAction({ kind: 'submit_drawing', strokes: localStrokes });
+    onAction({ kind: 'submit_drawing', strokes: localStrokesRef.current });
   };
 
   const handleUnsubmit = () => {
@@ -501,8 +412,46 @@ export function TelephoneBoard({
         </div>
       </div>
 
+      {/* SPECTATOR VIEW DURING PRIVATE STEPS */}
+      {state.phase === 'playing' && state.mySeat === null && (
+        <div className="flex-1 min-h-0 flex items-center justify-center p-3">
+          <div className="w-full max-w-md bg-[#1e130c] border border-amber-300/20 rounded-2xl p-6 text-center shadow-2xl space-y-4">
+            <div className="w-11 h-11 mx-auto rounded-full bg-amber-500/15 border border-amber-400/35 flex items-center justify-center text-amber-300">
+              <Eye className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <h3 className="font-display text-xl font-bold text-[#fbf2e4]">
+                Seyirci Modu · Kulaktan Kulağa
+              </h3>
+              <p className="text-xs text-amber-200/70">
+                Oyuncular gizlice {state.stepKind === 'draw' ? 'çizimlerini' : 'yazılarını'} tamamlıyor.
+                Final albüm açıldığında tüm çizimleri ve tahminleri canlı izleyeceksin!
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+              {state.activeSeats.map((seat) => {
+                const done = state.submittedSeats.includes(seat);
+                return (
+                  <span
+                    key={seat}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-xs font-medium ${
+                      done
+                        ? 'bg-emerald-950/50 border-emerald-400/40 text-emerald-300'
+                        : 'bg-[#140c08] border-amber-200/15 text-amber-200/65'
+                    }`}
+                  >
+                    {done && <Check className="w-3 h-3" />}
+                    {seatLabel(seat)}
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* PHASE 1: PROMPT WRITING */}
-      {state.phase === 'playing' && state.stepKind === 'prompt' && (
+      {state.phase === 'playing' && state.mySeat !== null && state.stepKind === 'prompt' && (
         <div className="flex-1 min-h-0 flex items-center justify-center p-2 mland:p-1">
           <div className="w-full max-w-xl bg-[#1e130c] border border-amber-200/18 rounded-2xl p-5 sm:p-6 mland:p-3.5 shadow-2xl space-y-4 mland:space-y-2.5">
             <div className="flex items-start justify-between gap-3">
@@ -598,7 +547,7 @@ export function TelephoneBoard({
       )}
 
       {/* PHASE 2: DRAWING THE PROMPT */}
-      {state.phase === 'playing' && state.stepKind === 'draw' && (
+      {state.phase === 'playing' && state.mySeat !== null && state.stepKind === 'draw' && (
         <div className="flex flex-col gap-2 mland:gap-1.5 mland:flex-1 mland:min-h-0">
           {/* Prompt Banner to Draw */}
           <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 mland:py-1 mland:px-3 rounded-xl bg-[#27180f] border border-amber-400/35 shrink-0">
@@ -639,7 +588,7 @@ export function TelephoneBoard({
           </div>
 
           {/* Canvas + Palette Layout */}
-          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_220px] mland:grid-cols-[minmax(0,1fr)_185px] gap-2 mland:gap-1.5 mland:flex-1 mland:min-h-0">
+          <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_240px] mland:grid-cols-[minmax(0,1fr)_200px] gap-2 mland:gap-1.5 mland:flex-1 mland:min-h-0">
             {/* Interactive Sketchbook */}
             <div
               ref={canvasBoxRef}
@@ -650,14 +599,33 @@ export function TelephoneBoard({
             >
               <canvas
                 ref={canvasRef}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={finishStroke}
-                onPointerCancel={finishStroke}
+                onPointerDown={drawing.handlePointerDown}
+                onPointerMove={drawing.handlePointerMove}
+                onPointerUp={drawing.handlePointerUp}
+                onPointerCancel={drawing.handlePointerUp}
                 className={`block w-full h-full touch-none ${
-                  canDraw ? 'cursor-crosshair' : 'cursor-default'
+                  !canDraw
+                    ? 'cursor-default'
+                    : drawing.tool === 'eraser'
+                    ? 'cursor-cell'
+                    : drawing.tool === 'fill'
+                    ? 'cursor-pointer'
+                    : 'cursor-crosshair'
                 }`}
               />
+
+              {drawing.curveBending && canDraw && (
+                <div className="absolute bottom-2 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3 py-1 rounded-full bg-[#1a110b]/92 border border-amber-400/60 text-[11px] font-semibold text-amber-200 shadow-lg">
+                  <span>Falso ver: çizgiyi çekip eğ</span>
+                  <button
+                    type="button"
+                    onClick={() => drawing.finalizePendingCurve()}
+                    className="px-2 py-0.5 rounded-full bg-amber-500 hover:bg-amber-400 text-[#180f0a] font-bold text-[10px]"
+                  >
+                    Sabitle
+                  </button>
+                </div>
+              )}
 
               {hideOwnStrokes && !mySubmitted && (
                 <>
@@ -670,7 +638,7 @@ export function TelephoneBoard({
                       </span>
                     )}
                   </div>
-                  {localStrokes.length === 0 && !activeStrokeRef.current && (
+                  {localStrokes.length === 0 && !drawing.activeStrokeRef.current && (
                     <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-4">
                       <div className="px-4 py-2 rounded-xl bg-violet-950/80 border border-violet-400/40 text-violet-100 text-xs font-medium text-center shadow">
                         Kör çizim aktif! Çizdiklerin tahmin adımında ve final defterinde görünecek.
@@ -692,97 +660,23 @@ export function TelephoneBoard({
               )}
             </div>
 
-            {/* Compact Drawing Tools Sidebar */}
+            {/* Drawing Tools Sidebar */}
             <div className="rounded-xl bg-[#1d120c] border border-amber-200/15 p-2.5 mland:p-2 flex flex-col justify-between gap-2 mland:overflow-y-auto cafe-scroll">
-              <div className="space-y-2.5 mland:space-y-1.5">
-                {/* Color Swatches */}
-                <div className="space-y-1">
-                  <div className="text-[11px] font-semibold text-amber-200/65">Renkler</div>
-                  <div className="grid grid-cols-5 gap-1.5">
-                    {PALETTE.map((p) => {
-                      const active = !eraserMode && brushColor === p.color;
-                      return (
-                        <button
-                          key={p.color}
-                          type="button"
-                          disabled={!canDraw}
-                          onClick={() => {
-                            setBrushColor(p.color);
-                            setEraserMode(false);
-                          }}
-                          title={p.label}
-                          className={`h-7 mland:h-6 rounded-lg border transition-transform ${
-                            active
-                              ? 'scale-105 ring-2 ring-amber-400 border-white'
-                              : 'border-white/20 hover:scale-105'
-                          }`}
-                          style={{ backgroundColor: p.color }}
-                        />
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Brush Sizes */}
-                <div className="space-y-1">
-                  <div className="text-[11px] font-semibold text-amber-200/65">Kalem Boyutu</div>
-                  <div className="grid grid-cols-3 gap-1">
-                    {BRUSH_SIZES.map((b) => (
-                      <button
-                        key={b.size}
-                        type="button"
-                        disabled={!canDraw}
-                        onClick={() => setBrushSize(b.size)}
-                        className={`py-1.5 mland:py-1 rounded-lg border flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold ${
-                          brushSize === b.size
-                            ? 'bg-amber-500/25 border-amber-400 text-amber-100'
-                            : 'bg-[#140c08] border-amber-200/12 text-amber-200/65'
-                        }`}
-                      >
-                        <span
-                          className={`${b.dotClass} rounded-full`}
-                          style={{ backgroundColor: eraserMode ? '#e7e5e4' : brushColor }}
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Eraser / Undo / Clear */}
-                <div className="grid grid-cols-3 gap-1">
-                  <button
-                    type="button"
-                    disabled={!canDraw}
-                    onClick={() => setEraserMode((v) => !v)}
-                    title="Silgi"
-                    className={`py-2 mland:py-1 rounded-lg border flex items-center justify-center text-xs ${
-                      eraserMode
-                        ? 'bg-amber-500 text-[#180f0a] border-amber-300'
-                        : 'bg-[#140c08] border-amber-200/15 text-amber-100 hover:bg-[#2a1a10]'
-                    }`}
-                  >
-                    <Eraser className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canDraw || localStrokes.length === 0}
-                    onClick={handleUndo}
-                    title="Geri Al"
-                    className="py-2 mland:py-1 rounded-lg border bg-[#140c08] border-amber-200/15 text-amber-100 hover:bg-[#2a1a10] disabled:opacity-40 flex items-center justify-center"
-                  >
-                    <Undo2 className="w-3.5 h-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!canDraw || localStrokes.length === 0}
-                    onClick={handleClear}
-                    title="Temizle"
-                    className="py-2 mland:py-1 rounded-lg border bg-[#140c08] border-amber-200/15 text-red-200 hover:bg-red-950/50 disabled:opacity-40 flex items-center justify-center"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
+              <DrawingSidebarTools
+                tool={drawing.tool}
+                color={drawing.brushColor}
+                brushSize={drawing.brushSize}
+                shapeFilled={drawing.shapeFilled}
+                disabled={!canDraw}
+                canUndo={localStrokes.length > 0 || drawing.curveBending}
+                canClear={localStrokes.length > 0 || drawing.curveBending}
+                onSelectTool={drawing.handleSelectTool}
+                onSelectColor={drawing.setBrushColor}
+                onSelectBrushSize={drawing.setBrushSize}
+                onToggleShapeFilled={drawing.toggleShapeFilled}
+                onUndo={handleUndo}
+                onClear={handleClear}
+              />
 
               {/* Players Ready Chips */}
               <div className="pt-2 border-t border-amber-200/10 space-y-1">
@@ -814,7 +708,7 @@ export function TelephoneBoard({
       )}
 
       {/* PHASE 3: GUESSING THE PREVIOUS DRAWING */}
-      {state.phase === 'playing' && state.stepKind === 'guess' && (
+      {state.phase === 'playing' && state.mySeat !== null && state.stepKind === 'guess' && (
         <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_310px] mland:grid-cols-[minmax(0,1fr)_250px] gap-2.5 mland:gap-2 mland:flex-1 mland:min-h-0">
           <StaticSketchCanvas
             strokes={assignment?.strokesToGuess ?? []}

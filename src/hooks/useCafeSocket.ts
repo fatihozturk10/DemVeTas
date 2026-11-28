@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   AvatarConfig,
+  BattleshipOptions,
+  BoardGameType,
+  CafeEmoteId,
   CafePlayer,
+  CafeTrackId,
   CardGameType,
   ClientMessage,
   DiceGameType,
@@ -15,12 +19,20 @@ import type {
   PictionaryOptions,
   PistiOptions,
   ReversiOptions,
+  RoomMusicState,
   ScribbleArtOptions,
   ServerMessage,
   TableSession,
   TelephoneOptions,
 } from '../shared/types';
+import type { EmoteEvent } from '../components/EmotePicker';
 import { sound } from '../game/sound';
+
+const DEFAULT_ROOM_MUSIC: RoomMusicState = {
+  playing: false,
+  trackId: 'lo_fi',
+  updatedBy: null,
+};
 
 export interface CafeSessionState {
   connected: boolean;
@@ -28,6 +40,8 @@ export interface CafeSessionState {
   playerId: string | null;
   players: Record<string, CafePlayer>;
   tables: Record<string, TableSession>;
+  music: RoomMusicState;
+  recentEmotes: EmoteEvent[];
   error: string | null;
   toast: string | null;
 }
@@ -48,6 +62,8 @@ export function useCafeSocket() {
     playerId: null,
     players: {},
     tables: {},
+    music: DEFAULT_ROOM_MUSIC,
+    recentEmotes: [],
     error: null,
     toast: null,
   });
@@ -157,6 +173,8 @@ export function useCafeSocket() {
           playerId: msg.playerId,
           players: playersMap,
           tables: msg.snapshot.tables,
+          music: msg.snapshot.music ?? DEFAULT_ROOM_MUSIC,
+          recentEmotes: [],
           error: null,
         }));
       } else if (msg.type === 'room:error') {
@@ -167,6 +185,8 @@ export function useCafeSocket() {
           playerId: null,
           players: {},
           tables: {},
+          music: DEFAULT_ROOM_MUSIC,
+          recentEmotes: [],
           error: msg.message,
         }));
       } else if (msg.type === 'player:joined') {
@@ -219,6 +239,43 @@ export function useCafeSocket() {
             ...prev.tables,
             [msg.table.tableId]: msg.table,
           },
+        }));
+      } else if (msg.type === 'player:emote') {
+        setState((prev) => {
+          const existing = prev.players[msg.playerId];
+          const updatedPlayers = existing
+            ? {
+                ...prev.players,
+                [msg.playerId]: {
+                  ...existing,
+                  emoteId: msg.emoteId,
+                  emoteAt: msg.at,
+                },
+              }
+            : prev.players;
+          const now = Date.now();
+          const nextEmotes: EmoteEvent[] = [
+            ...prev.recentEmotes.filter((e) => now - e.at < 4000),
+            {
+              id: `${msg.playerId}-${msg.at}-${Math.random().toString(36).slice(2, 6)}`,
+              playerId: msg.playerId,
+              emoteId: msg.emoteId,
+              at: msg.at,
+            },
+          ].slice(-20);
+          if (msg.playerId !== prev.playerId) {
+            sound.playEmotePop();
+          }
+          return {
+            ...prev,
+            players: updatedPlayers,
+            recentEmotes: nextEmotes,
+          };
+        });
+      } else if (msg.type === 'room:music') {
+        setState((prev) => ({
+          ...prev,
+          music: msg.music,
         }));
       } else if (msg.type === 'toast') {
         showToast(msg.message);
@@ -341,6 +398,8 @@ export function useCafeSocket() {
       playerId: null,
       players: {},
       tables: {},
+      music: DEFAULT_ROOM_MUSIC,
+      recentEmotes: [],
       error: null,
       toast: null,
     }));
@@ -370,6 +429,20 @@ export function useCafeSocket() {
     [send]
   );
 
+  const sendEmote = useCallback(
+    (emoteId: CafeEmoteId) => {
+      send({ type: 'player:emote', emoteId });
+    },
+    [send]
+  );
+
+  const setRoomMusic = useCallback(
+    (payload: { playing?: boolean; trackId?: CafeTrackId }) => {
+      send({ type: 'room:music', ...payload });
+    },
+    [send]
+  );
+
   const sitAtTable = useCallback(
     (tableId: string, seatIndex?: number) => {
       sound.playSit();
@@ -381,6 +454,19 @@ export function useCafeSocket() {
   const leaveTable = useCallback(() => {
     sound.playWoodTap(220, 0.1);
     send({ type: 'table:leave' });
+  }, [send]);
+
+  const spectateTable = useCallback(
+    (tableId: string) => {
+      sound.playWoodTap(390, 0.08);
+      send({ type: 'table:spectate', tableId });
+    },
+    [send]
+  );
+
+  const stopSpectating = useCallback(() => {
+    sound.playWoodTap(220, 0.08);
+    send({ type: 'table:stop_spectate' });
   }, [send]);
 
   const toggleReady = useCallback(() => {
@@ -402,6 +488,8 @@ export function useCafeSocket() {
 
   const updateTableOptions = useCallback(
     (payload: {
+      boardGame?: BoardGameType;
+      battleshipOptions?: Partial<BattleshipOptions>;
       options?: Partial<Okey101Options>;
       cardGame?: CardGameType;
       pistiOptions?: Partial<PistiOptions>;
@@ -440,8 +528,12 @@ export function useCafeSocket() {
     sendMove,
     sendChat,
     sendDrink,
+    sendEmote,
+    setRoomMusic,
     sitAtTable,
     leaveTable,
+    spectateTable,
+    stopSpectating,
     toggleReady,
     startPractice,
     sendTableAction,
