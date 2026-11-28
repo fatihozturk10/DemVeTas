@@ -47,6 +47,8 @@ export default function App() {
     petCat,
     toggleHalay,
     leaveHalay,
+    unlockSecretRoom,
+    setSecretRoomPassword,
     sitAtTable,
     leaveTable,
     spectateTable,
@@ -57,6 +59,8 @@ export default function App() {
     updateTableOptions,
     sendRematch,
     returnToTableLobby,
+    spinSlotMachine,
+    refillChips,
   } = useCafeSocket();
 
   const [musicVolume, setMusicVolumeState] = useState<number>(readStoredVolume);
@@ -152,6 +156,15 @@ export default function App() {
             halayIds={state.halayIds}
             onToggleHalay={toggleHalay}
             onLeaveHalay={leaveHalay}
+            secretRoomUnlocked={state.secretRoomUnlocked}
+            secretRoomPassword={state.secretRoomPassword}
+            secretRoomFeedback={state.secretRoomFeedback}
+            lastSlotResult={state.lastSlotResult}
+            slotLeaderboard={state.slotLeaderboard}
+            onUnlockSecretRoom={unlockSecretRoom}
+            onSetSecretRoomPassword={setSecretRoomPassword}
+            onSpinSlot={spinSlotMachine}
+            onRefillChips={refillChips}
             onMove={sendMove}
             onSitAtTable={sitAtTable}
             onSpectateTable={spectateTable}
@@ -186,6 +199,7 @@ export default function App() {
               onRematch={sendRematch}
               onReturnToLobby={returnToTableLobby}
               onSendChat={sendChat}
+              onRefillChips={refillChips}
             />
           )}
         </>

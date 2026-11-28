@@ -6,7 +6,11 @@ export type GameType =
   | 'reversi'
   | 'cards'
   | 'pictionary'
-  | 'dice';
+  | 'dice'
+  | 'koridor'
+  | 'emlak'
+  | 'roulette'
+  | 'blackjack';
 
 export type BoardGameType = 'chess' | 'turkish_checkers' | 'battleship';
 
@@ -184,7 +188,58 @@ export const DEFAULT_REVERSI_OPTIONS: ReversiOptions = {
   showMoveHints: true,
 };
 
-export type DrinkType = 'none' | 'tea' | 'coffee';
+export type DrinkType = 'none' | 'tea' | 'coffee' | 'cocktail' | 'whiskey' | 'raki';
+
+export function isAlcoholicDrink(drink: DrinkType): boolean {
+  return drink === 'cocktail' || drink === 'whiskey' || drink === 'raki';
+}
+
+export type SlotSymbolId = 'seven' | 'diamond' | 'bell' | 'clover' | 'cherry' | 'lemon';
+
+export interface SlotSymbolDef {
+  id: SlotSymbolId;
+  icon: string;
+  label: string;
+  pairMultiplier: number;
+  tripleMultiplier: number;
+  weight: number;
+}
+
+export const SLOT_SYMBOLS: SlotSymbolDef[] = [
+  { id: 'seven', icon: '7️⃣', label: 'Altın 7', pairMultiplier: 3, tripleMultiplier: 25, weight: 6 },
+  { id: 'diamond', icon: '💎', label: 'Elmas', pairMultiplier: 2.5, tripleMultiplier: 14, weight: 10 },
+  { id: 'bell', icon: '🔔', label: 'Altın Çan', pairMultiplier: 2, tripleMultiplier: 9, weight: 14 },
+  { id: 'clover', icon: '🍀', label: 'Yonca', pairMultiplier: 1.8, tripleMultiplier: 6, weight: 18 },
+  { id: 'cherry', icon: '🍒', label: 'Kiraz', pairMultiplier: 1.5, tripleMultiplier: 4, weight: 24 },
+  { id: 'lemon', icon: '🍋', label: 'Limon', pairMultiplier: 1.5, tripleMultiplier: 3, weight: 28 },
+];
+
+export const SLOT_BET_OPTIONS = [10, 25, 50, 100] as const;
+export const STARTING_CHIPS = 1000;
+
+export interface SlotSpinResult {
+  machineId: string;
+  playerId: string;
+  bet: number;
+  reels: [SlotSymbolId, SlotSymbolId, SlotSymbolId];
+  payout: number;
+  chips: number;
+  isJackpot: boolean;
+  label: string;
+  at: number;
+}
+
+export interface SlotLeaderboardEntry {
+  playerId: string;
+  playerName: string;
+  jacketColor: string;
+  totalWon: number;
+  bestWin: number;
+  spins: number;
+  jackpots: number;
+  netProfit: number;
+  updatedAt: number;
+}
 
 export type CafeTrackId = 'lo_fi' | 'hicaz' | 'jazz' | 'halay' | 'rain';
 
@@ -286,6 +341,9 @@ export interface CafePlayer {
   moving: boolean;
   avatar: AvatarConfig;
   drink: DrinkType;
+  chips?: number;
+  drunkLevel?: number; // 0..3
+  drunkUntil?: number; // epoch ms when full buzz wears off
   seatedTableId: string | null;
   seatIndex: number | null;
   spectatingTableId?: string | null;
@@ -359,6 +417,9 @@ export interface RoomSnapshot {
   dancerTips?: number;
   cat?: CafeCatState;
   halayIds?: string[];
+  secretRoomUnlocked?: boolean;
+  secretRoomPassword?: string;
+  slotLeaderboard?: SlotLeaderboardEntry[];
 }
 
 export type CafeCatMode = 'walking' | 'sitting' | 'sleeping';
@@ -395,9 +456,50 @@ export interface DancerTipEvent {
   phrase: string;
 }
 
-// Logical cafe world dimensions
-export const WORLD_WIDTH = 1360;
-export const WORLD_HEIGHT = 900;
+// Logical cafe world dimensions (Main Cafe + Adjacent Empty Right Room)
+export const MAIN_ROOM_WIDTH = 1680;
+export const RIGHT_ROOM_WIDTH = 1280;
+export const WORLD_WIDTH = MAIN_ROOM_WIDTH + RIGHT_ROOM_WIDTH;
+export const WORLD_HEIGHT = 1040;
+
+// Dividing wall & guarded right-side entrance into the adjacent room
+export const SECRET_WALL_X = MAIN_ROOM_WIDTH - 36; // 1644..1680
+export const SECRET_WALL_W = 36;
+export const SECRET_DOOR_Y_TOP = 474;
+export const SECRET_DOOR_Y_BOTTOM = 614;
+export const SECRET_DOOR_CENTER_Y = (SECRET_DOOR_Y_TOP + SECRET_DOOR_Y_BOTTOM) / 2;
+
+export const SECRET_DOOR_BARRIER: ObstacleRect = {
+  x: SECRET_WALL_X - 8,
+  y: SECRET_DOOR_Y_TOP,
+  w: SECRET_WALL_W + 16,
+  h: SECRET_DOOR_Y_BOTTOM - SECRET_DOOR_Y_TOP,
+};
+
+export const GUARD_LOCKED_POS = { x: 1604, y: SECRET_DOOR_CENTER_Y };
+export const GUARD_UNLOCKED_POS = { x: 1604, y: 446 };
+
+export const GUARD_LOCKED_RECT: ObstacleRect = {
+  x: GUARD_LOCKED_POS.x - 14,
+  y: GUARD_LOCKED_POS.y - 14,
+  w: 28,
+  h: 28,
+};
+
+export const GUARD_UNLOCKED_RECT: ObstacleRect = {
+  x: GUARD_UNLOCKED_POS.x - 14,
+  y: GUARD_UNLOCKED_POS.y - 14,
+  w: 28,
+  h: 28,
+};
+
+export const GUARD_INTERACT_POINT = {
+  x: 1592,
+  y: SECRET_DOOR_CENTER_Y,
+  radius: 122,
+};
+
+export const DEFAULT_SECRET_ROOM_PASSWORD = 'demtas';
 
 export const TEA_BAR_RECT: ObstacleRect = {
   x: 110,
@@ -412,45 +514,76 @@ export const TEA_BAR_INTERACT_POINT = {
   radius: 105,
 };
 
+// Backroom VIP Speakeasy Cocktail Bar & Lever Slot Machines
+export const VIP_BAR_RECT: ObstacleRect = {
+  x: 1790,
+  y: 92,
+  w: 320,
+  h: 92,
+};
+
+export const VIP_BAR_INTERACT_POINT = {
+  x: 1950,
+  y: 224,
+  radius: 115,
+};
+
+export interface SlotMachineDef {
+  id: string;
+  label: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  accent: string;
+}
+
+export const SLOT_MACHINES: SlotMachineDef[] = [
+  { id: 'slot-1', label: 'Altın Yedili', x: 2340, y: 100, w: 78, h: 56, accent: '#f59e0b' },
+  { id: 'slot-2', label: 'Zümrüt Şans', x: 2454, y: 100, w: 78, h: 56, accent: '#10b981' },
+  { id: 'slot-3', label: 'Yakut Jackpot', x: 2568, y: 100, w: 78, h: 56, accent: '#ef4444' },
+];
+
 export const JUKEBOX_RECT: ObstacleRect = {
-  x: 774,
+  x: 865,
   y: 86,
   w: 96,
   h: 48,
 };
 
 export const JUKEBOX_INTERACT_POINT = {
-  x: 822,
+  x: 913,
   y: 162,
   radius: 92,
 };
 
 export const DANCER_POS = {
-  x: 822,
+  x: 913,
   y: 204,
 };
 
 export const DANCER_RECT: ObstacleRect = {
-  x: 808,
+  x: 899,
   y: 192,
   w: 28,
   h: 24,
 };
 
 export const DANCER_INTERACT_POINT = {
-  x: 822,
+  x: 913,
   y: 204,
   radius: 112,
 };
 
 export const CAFE_TABLES: CafeTableDef[] = [
+  // Left Wing: Klasik Oyun, Tavla & Zar
   {
     id: 'table-chess-1',
     name: 'Klasik Oyun Masası',
     subtitle: '2 Kişilik · Satranç, Türk Daması & Amiral Battı',
     gameType: 'chess',
-    x: 280,
-    y: 440,
+    x: 260,
+    y: 390,
     width: 146,
     height: 112,
     minPlayers: 2,
@@ -465,8 +598,8 @@ export const CAFE_TABLES: CafeTableDef[] = [
     name: 'Tavla Masası',
     subtitle: '2 Kişilik · Sedef İşleme',
     gameType: 'tavla',
-    x: 280,
-    y: 710,
+    x: 260,
+    y: 635,
     width: 158,
     height: 112,
     minPlayers: 2,
@@ -477,12 +610,31 @@ export const CAFE_TABLES: CafeTableDef[] = [
     ],
   },
   {
+    id: 'table-dice-1',
+    name: 'Zar Masası',
+    subtitle: '2–4 Kişilik · Farkle',
+    gameType: 'dice',
+    x: 260,
+    y: 870,
+    width: 146,
+    height: 108,
+    minPlayers: 2,
+    maxPlayers: 4,
+    seats: [
+      { index: 0, dx: 0, dy: 74, facing: -Math.PI / 2, label: 'Güney' },
+      { index: 1, dx: 94, dy: 0, facing: Math.PI, label: 'Doğu' },
+      { index: 2, dx: 0, dy: -74, facing: Math.PI / 2, label: 'Kuzey' },
+      { index: 3, dx: -94, dy: 0, facing: 0, label: 'Batı' },
+    ],
+  },
+  // Center Wing: Okey 101, Kart Masası & Anadolu Emlak
+  {
     id: 'table-okey-1',
     name: 'Okey 101 Masası',
     subtitle: '2–4 Kişilik · Çuha Masa',
     gameType: 'okey101',
-    x: 710,
-    y: 395,
+    x: 730,
+    y: 475,
     width: 184,
     height: 184,
     minPlayers: 2,
@@ -499,8 +651,8 @@ export const CAFE_TABLES: CafeTableDef[] = [
     name: 'Kart Masası',
     subtitle: '2–4 Kişilik · Pişti & Dost Kazığı',
     gameType: 'cards',
-    x: 710,
-    y: 695,
+    x: 730,
+    y: 810,
     width: 178,
     height: 116,
     minPlayers: 2,
@@ -513,12 +665,31 @@ export const CAFE_TABLES: CafeTableDef[] = [
     ],
   },
   {
+    id: 'table-emlak-1',
+    name: 'Anadolu Emlak Masası',
+    subtitle: '2–4 Kişilik · Türkiye Emlak & Tapu',
+    gameType: 'emlak',
+    x: 1055,
+    y: 570,
+    width: 156,
+    height: 156,
+    minPlayers: 2,
+    maxPlayers: 4,
+    seats: [
+      { index: 0, dx: 0, dy: 96, facing: -Math.PI / 2, label: 'Güney' },
+      { index: 1, dx: 96, dy: 0, facing: Math.PI, label: 'Doğu' },
+      { index: 2, dx: 0, dy: -96, facing: Math.PI / 2, label: 'Kuzey' },
+      { index: 3, dx: -96, dy: 0, facing: 0, label: 'Batı' },
+    ],
+  },
+  // Right Wing: Çiz & Bil, Mangala, Reversi & Koridor
+  {
     id: 'table-pictionary-1',
     name: 'Çiz & Bil Masası',
     subtitle: '2–6 Kişilik · 5 Farklı Çizim Oyunu',
     gameType: 'pictionary',
-    x: 1085,
-    y: 200,
+    x: 1340,
+    y: 220,
     width: 184,
     height: 104,
     minPlayers: 2,
@@ -537,8 +708,8 @@ export const CAFE_TABLES: CafeTableDef[] = [
     name: 'Mangala Masası',
     subtitle: '2 Kişilik · Ceviz Oyma',
     gameType: 'mangala',
-    x: 1095,
-    y: 460,
+    x: 1360,
+    y: 440,
     width: 164,
     height: 108,
     minPlayers: 2,
@@ -553,8 +724,8 @@ export const CAFE_TABLES: CafeTableDef[] = [
     name: 'Reversi Masası',
     subtitle: '2 Kişilik · Zümrüt Çuha',
     gameType: 'reversi',
-    x: 1095,
-    y: 725,
+    x: 1360,
+    y: 650,
     width: 152,
     height: 112,
     minPlayers: 2,
@@ -565,21 +736,61 @@ export const CAFE_TABLES: CafeTableDef[] = [
     ],
   },
   {
-    id: 'table-dice-1',
-    name: 'Zar Masası',
-    subtitle: '2–4 Kişilik · Farkle',
-    gameType: 'dice',
-    x: 495,
-    y: 565,
-    width: 146,
-    height: 108,
+    id: 'table-koridor-1',
+    name: 'Koridor Masası',
+    subtitle: '2–4 Kişilik · Labirent & Duvar',
+    gameType: 'koridor',
+    x: 1360,
+    y: 860,
+    width: 136,
+    height: 136,
     minPlayers: 2,
     maxPlayers: 4,
     seats: [
-      { index: 0, dx: 0, dy: 74, facing: -Math.PI / 2, label: 'Güney' },
-      { index: 1, dx: 94, dy: 0, facing: Math.PI, label: 'Doğu' },
-      { index: 2, dx: 0, dy: -74, facing: Math.PI / 2, label: 'Kuzey' },
-      { index: 3, dx: -94, dy: 0, facing: 0, label: 'Batı' },
+      { index: 0, dx: 0, dy: 88, facing: -Math.PI / 2, label: 'Güney' },
+      { index: 1, dx: 88, dy: 0, facing: Math.PI, label: 'Doğu' },
+      { index: 2, dx: 0, dy: -88, facing: Math.PI / 2, label: 'Kuzey' },
+      { index: 3, dx: -88, dy: 0, facing: 0, label: 'Batı' },
+    ],
+  },
+  // Backroom Casino Centerpieces: European Roulette & Blackjack 21
+  {
+    id: 'table-roulette-1',
+    name: 'Rulet Masası',
+    subtitle: '1–6 Kişilik · Avrupa Ruleti',
+    gameType: 'roulette',
+    x: 2080,
+    y: 590,
+    width: 256,
+    height: 140,
+    minPlayers: 1,
+    maxPlayers: 6,
+    seats: [
+      { index: 0, dx: -54, dy: 92, facing: -Math.PI / 2, label: '1. Koltuk' },
+      { index: 1, dx: 54, dy: 92, facing: -Math.PI / 2, label: '2. Koltuk' },
+      { index: 2, dx: 154, dy: 0, facing: Math.PI, label: '3. Koltuk' },
+      { index: 3, dx: 54, dy: -92, facing: Math.PI / 2, label: '4. Koltuk' },
+      { index: 4, dx: -54, dy: -92, facing: Math.PI / 2, label: '5. Koltuk' },
+      { index: 5, dx: -154, dy: 0, facing: 0, label: '6. Koltuk' },
+    ],
+  },
+  {
+    id: 'table-blackjack-1',
+    name: 'Blackjack Masası',
+    subtitle: '1–5 Kişilik · 21 (3:2 Ödeme)',
+    gameType: 'blackjack',
+    x: 2610,
+    y: 590,
+    width: 236,
+    height: 142,
+    minPlayers: 1,
+    maxPlayers: 5,
+    seats: [
+      { index: 0, dx: -138, dy: 14, facing: -0.25, label: '1. Koltuk' },
+      { index: 1, dx: -72, dy: 92, facing: -Math.PI / 2 + 0.2, label: '2. Koltuk' },
+      { index: 2, dx: 0, dy: 98, facing: -Math.PI / 2, label: '3. Koltuk' },
+      { index: 3, dx: 72, dy: 92, facing: -Math.PI / 2 - 0.2, label: '4. Koltuk' },
+      { index: 4, dx: 138, dy: 14, facing: Math.PI + 0.25, label: '5. Koltuk' },
     ],
   },
 ];
@@ -591,21 +802,33 @@ export const CAFE_OBSTACLES: ObstacleRect[] = [
   { x: 0, y: WORLD_HEIGHT - 36, w: WORLD_WIDTH, h: 36 },
   // Left wall
   { x: 0, y: 0, w: 36, h: WORLD_HEIGHT },
-  // Right wall
+  // Outer right wall (far right of adjacent room)
   { x: WORLD_WIDTH - 36, y: 0, w: 36, h: WORLD_HEIGHT },
+  // Dividing wall between main cafe and adjacent right room (open doorway between 474..614)
+  { x: SECRET_WALL_X, y: 0, w: SECRET_WALL_W, h: SECRET_DOOR_Y_TOP },
+  { x: SECRET_WALL_X, y: SECRET_DOOR_Y_BOTTOM, w: SECRET_WALL_W, h: WORLD_HEIGHT - SECRET_DOOR_Y_BOTTOM },
   // Tea bar counter
   TEA_BAR_RECT,
+  // Backroom VIP Cocktail Bar counter
+  VIP_BAR_RECT,
+  // Backroom Lever Slot Machines
+  ...SLOT_MACHINES.map((m) => ({ x: m.x, y: m.y, w: m.w, h: m.h })),
   // Bookshelf along top-center
-  { x: 520, y: 86, w: 220, h: 42 },
+  { x: 590, y: 86, w: 220, h: 42 },
   // Vintage vinyl turntable & speaker stand
   JUKEBOX_RECT,
   // Belly dancer performance spot in front of jukebox
   DANCER_RECT,
-  // Potted plants
+  // Potted plants (Main cafe 4 corners)
   { x: 46, y: 102, w: 48, h: 48 },
-  { x: 1264, y: 102, w: 48, h: 48 },
-  { x: 46, y: 800, w: 48, h: 48 },
-  { x: 1264, y: 800, w: 48, h: 48 },
+  { x: MAIN_ROOM_WIDTH - 96, y: 102, w: 48, h: 48 },
+  { x: 46, y: WORLD_HEIGHT - 100, w: 48, h: 48 },
+  { x: MAIN_ROOM_WIDTH - 96, y: WORLD_HEIGHT - 100, w: 48, h: 48 },
+  // Potted plants (Right adjacent room 4 corners)
+  { x: MAIN_ROOM_WIDTH + 12, y: 102, w: 48, h: 48 },
+  { x: WORLD_WIDTH - 96, y: 102, w: 48, h: 48 },
+  { x: MAIN_ROOM_WIDTH + 12, y: WORLD_HEIGHT - 100, w: 48, h: 48 },
+  { x: WORLD_WIDTH - 96, y: WORLD_HEIGHT - 100, w: 48, h: 48 },
   // Table footprints
   ...CAFE_TABLES.map((t) => ({
     x: t.x - t.width / 2,
@@ -624,6 +847,10 @@ export const GAME_LABELS: Record<GameType, string> = {
   cards: 'Kart Oyunları',
   pictionary: 'Çiz & Bil',
   dice: 'Zar Oyunları',
+  koridor: 'Koridor',
+  emlak: 'Anadolu Emlak',
+  roulette: 'Rulet',
+  blackjack: 'Blackjack',
 };
 
 export const JACKET_COLORS = [
@@ -713,6 +940,14 @@ export type ClientMessage =
       type: 'halay:leave';
     }
   | {
+      type: 'secret_room:unlock';
+      password: string;
+    }
+  | {
+      type: 'secret_room:set_password';
+      password: string;
+    }
+  | {
       type: 'table:sit';
       tableId: string;
       seatIndex?: number;
@@ -760,6 +995,14 @@ export type ClientMessage =
     }
   | {
       type: 'table:return_lobby';
+    }
+  | {
+      type: 'slot:spin';
+      machineId: string;
+      bet: number;
+    }
+  | {
+      type: 'casino:refill';
     };
 
 // Server -> Client WebSocket Messages
@@ -837,6 +1080,28 @@ export type ServerMessage =
   | {
       type: 'room:kicked';
       reason: string;
+    }
+  | {
+      type: 'secret_room:result';
+      ok: boolean;
+      message: string;
+    }
+  | {
+      type: 'secret_room:password';
+      password: string;
+    }
+  | {
+      type: 'slot:result';
+      result: SlotSpinResult;
+    }
+  | {
+      type: 'slot:leaderboard';
+      leaderboard: SlotLeaderboardEntry[];
+    }
+  | {
+      type: 'player:chips';
+      playerId: string;
+      chips: number;
     }
   | {
       type: 'toast';

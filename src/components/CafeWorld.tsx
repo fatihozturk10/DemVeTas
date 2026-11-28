@@ -4,20 +4,26 @@ import {
   Check,
   ChevronDown,
   Coffee,
+  Coins,
   Copy,
   Crown,
   Disc3,
   DoorOpen,
   Eye,
   Heart,
+  KeyRound,
+  Lock,
   MessageSquare,
   Send,
+  ShieldCheck,
   Smile,
   Sparkles,
+  Unlock,
   UserX,
   Users,
   Volume2,
   VolumeX,
+  Wine,
   X,
 } from 'lucide-react';
 import {
@@ -25,10 +31,26 @@ import {
   CAFE_TABLES,
   DANCER_INTERACT_POINT,
   DANCER_POS,
+  GUARD_INTERACT_POINT,
+  GUARD_LOCKED_POS,
+  GUARD_LOCKED_RECT,
+  GUARD_UNLOCKED_POS,
+  GUARD_UNLOCKED_RECT,
   JUKEBOX_INTERACT_POINT,
   JUKEBOX_RECT,
+  MAIN_ROOM_WIDTH,
   QUICK_CHAT_PHRASES,
+  SECRET_DOOR_BARRIER,
+  SECRET_DOOR_CENTER_Y,
+  SECRET_DOOR_Y_BOTTOM,
+  SECRET_DOOR_Y_TOP,
+  SECRET_WALL_W,
+  SECRET_WALL_X,
+  SLOT_MACHINES,
+  STARTING_CHIPS,
   TEA_BAR_INTERACT_POINT,
+  VIP_BAR_INTERACT_POINT,
+  VIP_BAR_RECT,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   type CafeCatState,
@@ -39,12 +61,15 @@ import {
   type DancerTipEvent,
   type DrinkType,
   type RoomMusicState,
+  type SlotLeaderboardEntry,
+  type SlotSpinResult,
   type TableSession,
 } from '../shared/types';
 import { renderCafeWorld, type RenderCat, type RenderPlayer } from '../game/cafeRenderer';
 import { sound } from '../game/sound';
 import { MusicPlayerPopover } from './MusicPlayerPopover';
 import { EmotePicker } from './EmotePicker';
+import { SlotMachineModal } from './SlotMachineModal';
 
 interface CafeWorldProps {
   roomCode: string;
@@ -68,6 +93,15 @@ interface CafeWorldProps {
   halayIds: string[];
   onToggleHalay: () => void;
   onLeaveHalay: () => void;
+  secretRoomUnlocked: boolean;
+  secretRoomPassword: string | null;
+  secretRoomFeedback: { ok: boolean; message: string; at: number } | null;
+  lastSlotResult: SlotSpinResult | null;
+  slotLeaderboard: SlotLeaderboardEntry[];
+  onUnlockSecretRoom: (password: string) => void;
+  onSetSecretRoomPassword: (password: string) => void;
+  onSpinSlot: (machineId: string, bet: number) => void;
+  onRefillChips: () => void;
   onMove: (x: number, y: number, facing: number, moving: boolean) => void;
   onSitAtTable: (tableId: string) => void;
   onSpectateTable: (tableId: string) => void;
@@ -80,16 +114,25 @@ interface CafeWorldProps {
 const PLAYER_RADIUS = 17;
 const MOVE_SPEED = 215; // logical px/sec
 
-function collidesWithObstacles(x: number, y: number): boolean {
+function collidesRect(x: number, y: number, rect: { x: number; y: number; w: number; h: number }): boolean {
+  const closestX = Math.max(rect.x, Math.min(x, rect.x + rect.w));
+  const closestY = Math.max(rect.y, Math.min(y, rect.y + rect.h));
+  const dx = x - closestX;
+  const dy = y - closestY;
+  return dx * dx + dy * dy < PLAYER_RADIUS * PLAYER_RADIUS;
+}
+
+function collidesWithObstacles(x: number, y: number, hasSecretAccess: boolean): boolean {
   if (x < 44 || x > WORLD_WIDTH - 44 || y < 96 || y > WORLD_HEIGHT - 44) return true;
+  if (!hasSecretAccess && x > SECRET_WALL_X - PLAYER_RADIUS) return true;
   for (const rect of CAFE_OBSTACLES) {
-    const closestX = Math.max(rect.x, Math.min(x, rect.x + rect.w));
-    const closestY = Math.max(rect.y, Math.min(y, rect.y + rect.h));
-    const dx = x - closestX;
-    const dy = y - closestY;
-    if (dx * dx + dy * dy < PLAYER_RADIUS * PLAYER_RADIUS) {
-      return true;
-    }
+    if (collidesRect(x, y, rect)) return true;
+  }
+  if (!hasSecretAccess) {
+    if (collidesRect(x, y, SECRET_DOOR_BARRIER)) return true;
+    if (collidesRect(x, y, GUARD_LOCKED_RECT)) return true;
+  } else {
+    if (collidesRect(x, y, GUARD_UNLOCKED_RECT)) return true;
   }
   return false;
 }
@@ -116,6 +159,15 @@ export function CafeWorld({
   halayIds,
   onToggleHalay,
   onLeaveHalay,
+  secretRoomUnlocked,
+  secretRoomPassword,
+  secretRoomFeedback,
+  lastSlotResult,
+  slotLeaderboard,
+  onUnlockSecretRoom,
+  onSetSecretRoomPassword,
+  onSpinSlot,
+  onRefillChips,
   onMove,
   onSitAtTable,
   onSpectateTable,
@@ -137,6 +189,10 @@ export function CafeWorld({
   const halayIdsRef = useRef<string[]>(halayIds);
   const onToggleHalayRef = useRef(onToggleHalay);
   const onLeaveHalayRef = useRef(onLeaveHalay);
+  const secretRoomUnlockedRef = useRef<boolean>(secretRoomUnlocked);
+  const secretRoomFeedbackRef = useRef<{ ok: boolean; message: string; at: number } | null>(
+    secretRoomFeedback
+  );
   const onMoveRef = useRef(onMove);
   const onSitRef = useRef(onSitAtTable);
   const onSpectateRef = useRef(onSpectateTable);
@@ -154,6 +210,8 @@ export function CafeWorld({
   halayIdsRef.current = halayIds;
   onToggleHalayRef.current = onToggleHalay;
   onLeaveHalayRef.current = onLeaveHalay;
+  secretRoomUnlockedRef.current = secretRoomUnlocked;
+  secretRoomFeedbackRef.current = secretRoomFeedback;
   onMoveRef.current = onMove;
   onSitRef.current = onSitAtTable;
   onSpectateRef.current = onSpectateTable;
@@ -161,6 +219,9 @@ export function CafeWorld({
   const shouldSpectateTable = (tableId: string): boolean => {
     const t = tablesRef.current[tableId];
     if (!t) return false;
+    if (t.gameType === 'roulette' || t.gameType === 'blackjack') {
+      return t.seats.every((s) => s !== null);
+    }
     if (t.status === 'playing' && !t.practiceMode) return true;
     const isFull = t.seats.every((s) => s !== null);
     return isFull;
@@ -176,13 +237,16 @@ export function CafeWorld({
 
   // Local physics & interpolation state inside refs
   const localPosRef = useRef<{ x: number; y: number; facing: number; initialized: boolean }>({
-    x: 680,
-    y: 260,
+    x: 780,
+    y: 280,
     facing: Math.PI / 2,
     initialized: false,
   });
   const renderMapRef = useRef<Record<string, RenderPlayer>>({});
   const renderCatRef = useRef<RenderCat | null>(null);
+  const guardYRef = useRef<number>(
+    secretRoomUnlocked ? GUARD_UNLOCKED_POS.y : GUARD_LOCKED_POS.y
+  );
   const heldKeysRef = useRef<Set<string>>(new Set());
   const joyVecRef = useRef<{ dx: number; dy: number }>({ dx: 0, dy: 0 });
   const walkGoalRef = useRef<{
@@ -193,11 +257,14 @@ export function CafeWorld({
     openJukebox?: boolean;
     tipDancer?: boolean;
     petCat?: boolean;
+    talkToGuard?: boolean;
+    openSlotId?: string;
   } | null>(null);
-  const cameraRef = useRef<{ x: number; y: number; zoom: number }>({
-    x: 680,
-    y: 440,
+  const cameraRef = useRef<{ x: number; y: number; zoom: number; roll: number }>({
+    x: 820,
+    y: 480,
     zoom: 1,
+    roll: 0,
   });
   const lastNetSentRef = useRef<number>(0);
 
@@ -238,16 +305,26 @@ export function CafeWorld({
   // Proximity HUD state (only updated when proximity target actually changes)
   const [nearbyTableId, setNearbyTableId] = useState<string | null>(null);
   const [nearTeaBar, setNearTeaBar] = useState(false);
+  const [nearVipBar, setNearVipBar] = useState(false);
+  const [nearSlotId, setNearSlotId] = useState<string | null>(null);
   const [nearJukebox, setNearJukebox] = useState(false);
   const [nearDancer, setNearDancer] = useState(false);
   const [nearCat, setNearCat] = useState(false);
   const [nearHalay, setNearHalay] = useState(false);
+  const [nearGuard, setNearGuard] = useState(false);
+  const [inCasinoRoom, setInCasinoRoom] = useState(false);
+  const [activeTipsyLevel, setActiveTipsyLevel] = useState(0);
   const nearbyTableRef = useRef<string | null>(null);
   const nearTeaBarRef = useRef(false);
+  const nearVipBarRef = useRef(false);
+  const nearSlotIdRef = useRef<string | null>(null);
   const nearJukeboxRef = useRef(false);
   const nearDancerRef = useRef(false);
   const nearCatRef = useRef(false);
   const nearHalayRef = useRef(false);
+  const nearGuardRef = useRef(false);
+  const inCasinoRoomRef = useRef(false);
+  const activeTipsyLevelRef = useRef(0);
 
   // HUD controls state
   const [copied, setCopied] = useState(false);
@@ -258,12 +335,53 @@ export function CafeWorld({
   const [emoteOpen, setEmoteOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatInput, setChatInput] = useState('');
+  const [guardDialogOpen, setGuardDialogOpen] = useState(false);
+  const [guardPasswordInput, setGuardPasswordInput] = useState('');
+  const [editingRoomPwd, setEditingRoomPwd] = useState(false);
+  const [newRoomPwdInput, setNewRoomPwdInput] = useState('');
+  const [activeSlotMachineId, setActiveSlotMachineId] = useState<string | null>(null);
   const [joyKnob, setJoyKnob] = useState<{ x: number; y: number; active: boolean }>({
     x: 0,
     y: 0,
     active: false,
   });
   const joyOriginRef = useRef<{ id: number; cx: number; cy: number } | null>(null);
+
+  const openGuardDialog = () => {
+    setGuardDialogOpen(true);
+    setGuardPasswordInput('');
+    setEditingRoomPwd(false);
+    setActiveSlotMachineId(null);
+    setPlayersOpen(false);
+    setMusicOpen(false);
+    setChatOpen(false);
+    setEmoteOpen(false);
+    heldKeysRef.current.clear();
+  };
+
+  const openSlotMachine = (machineId: string) => {
+    setActiveSlotMachineId(machineId);
+    setGuardDialogOpen(false);
+    setPlayersOpen(false);
+    setMusicOpen(false);
+    setChatOpen(false);
+    setEmoteOpen(false);
+    heldKeysRef.current.clear();
+  };
+
+  // Smoothly auto-close guard dialog right after unlocking so player sees guard step aside
+  const prevUnlockedRef = useRef<boolean>(secretRoomUnlocked);
+  useEffect(() => {
+    const justUnlocked = !prevUnlockedRef.current && secretRoomUnlocked;
+    prevUnlockedRef.current = secretRoomUnlocked;
+    if (justUnlocked && guardDialogOpen) {
+      const timer = window.setTimeout(() => {
+        setGuardDialogOpen(false);
+        setGuardPasswordInput('');
+      }, 650);
+      return () => window.clearTimeout(timer);
+    }
+  }, [secretRoomUnlocked, guardDialogOpen]);
 
   const localPlayer = players[localPlayerId];
   const isSeated = Boolean(localPlayer?.seatedTableId || localPlayer?.spectatingTableId);
@@ -303,15 +421,29 @@ export function CafeWorld({
         e.preventDefault();
         onToggleHalayRef.current();
       } else if (key === 'escape') {
-        if (halayIdsRef.current.includes(localPlayerId)) {
+        if (activeSlotMachineId) {
+          setActiveSlotMachineId(null);
+        } else if (guardDialogOpen) {
+          setGuardDialogOpen(false);
+        } else if (halayIdsRef.current.includes(localPlayerId)) {
           onLeaveHalayRef.current();
         }
       } else if (key === 'e' || key === ' ') {
+        if (activeSlotMachineId) return;
         const me = playersRef.current[localPlayerId];
         if (!me || me.seatedTableId || me.spectatingTableId) return;
         if (nearbyTableRef.current) {
           e.preventDefault();
           interactWithTable(nearbyTableRef.current);
+        } else if (nearSlotIdRef.current) {
+          e.preventDefault();
+          openSlotMachine(nearSlotIdRef.current);
+        } else if (nearVipBarRef.current) {
+          e.preventDefault();
+          onOrderDrink('cocktail');
+        } else if (nearGuardRef.current) {
+          e.preventDefault();
+          openGuardDialog();
         } else if (nearCatRef.current) {
           e.preventDefault();
           triggerPetCat();
@@ -351,7 +483,7 @@ export function CafeWorld({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [localPlayerId, onOrderDrink]);
+  }, [localPlayerId, onOrderDrink, guardDialogOpen, activeSlotMachineId]);
 
   // Isolated 60fps Game Loop
   useEffect(() => {
@@ -436,9 +568,15 @@ export function CafeWorld({
               const shouldOpenJukebox = walkGoalRef.current.openJukebox;
               const shouldTipDancer = walkGoalRef.current.tipDancer;
               const shouldPetCat = walkGoalRef.current.petCat;
+              const shouldTalkToGuard = walkGoalRef.current.talkToGuard;
+              const shouldOpenSlotId = walkGoalRef.current.openSlotId;
               walkGoalRef.current = null;
               if (targetTable) {
                 interactWithTable(targetTable);
+              } else if (shouldOpenSlotId) {
+                openSlotMachine(shouldOpenSlotId);
+              } else if (shouldTalkToGuard) {
+                openGuardDialog();
               } else if (shouldPetCat) {
                 triggerPetCat();
               } else if (shouldTipDancer) {
@@ -462,20 +600,21 @@ export function CafeWorld({
             const ny = vy / Math.max(1, mag);
             const stepX = nx * activeSpeed * dt;
             const stepY = ny * activeSpeed * dt;
+            const hasAccess = secretRoomUnlockedRef.current;
 
             // Axis-separated sliding collision
             const nextX = localPosRef.current.x + stepX;
-            if (!collidesWithObstacles(nextX, localPosRef.current.y)) {
+            if (!collidesWithObstacles(nextX, localPosRef.current.y, hasAccess)) {
               localPosRef.current.x = nextX;
             }
             const nextY = localPosRef.current.y + stepY;
-            if (!collidesWithObstacles(localPosRef.current.x, nextY)) {
+            if (!collidesWithObstacles(localPosRef.current.x, nextY, hasAccess)) {
               localPosRef.current.y = nextY;
             }
 
             localPosRef.current.facing = Math.atan2(ny, nx);
 
-            // If heading to sit at a table and now close enough, sit automatically!
+            // If heading to sit at a table, slot machine, or talk to guard and now close enough, trigger automatically!
             if (walkGoalRef.current?.targetTableId) {
               const tDef = CAFE_TABLES.find((t) => t.id === walkGoalRef.current?.targetTableId);
               if (tDef) {
@@ -488,6 +627,32 @@ export function CafeWorld({
                   walkGoalRef.current = null;
                   interactWithTable(tid);
                 }
+              }
+            } else if (walkGoalRef.current?.openSlotId) {
+              const mDef = SLOT_MACHINES.find((m) => m.id === walkGoalRef.current?.openSlotId);
+              if (mDef) {
+                const distToSlot = Math.hypot(
+                  localPosRef.current.x - (mDef.x + mDef.w / 2),
+                  localPosRef.current.y - (mDef.y + mDef.h + 18)
+                );
+                if (distToSlot < 72) {
+                  const sid = mDef.id;
+                  walkGoalRef.current = null;
+                  openSlotMachine(sid);
+                }
+              }
+            } else if (walkGoalRef.current?.talkToGuard) {
+              const distToGuard = Math.hypot(
+                localPosRef.current.x - GUARD_LOCKED_POS.x,
+                localPosRef.current.y - guardYRef.current
+              );
+              const distToDoor = Math.hypot(
+                localPosRef.current.x - (SECRET_WALL_X - 24),
+                localPosRef.current.y - SECRET_DOOR_CENTER_Y
+              );
+              if (Math.min(distToGuard, distToDoor) < 88) {
+                walkGoalRef.current = null;
+                openGuardDialog();
               }
             } else if (walkGoalRef.current?.tipDancer) {
               const distToDancer = Math.hypot(
@@ -603,7 +768,66 @@ export function CafeWorld({
           nearHalayRef.current = isNearHalayNow;
           setNearHalay(isNearHalayNow);
         }
+
+        const guardDist = Math.hypot(
+          localPosRef.current.x - GUARD_LOCKED_POS.x,
+          localPosRef.current.y - guardYRef.current
+        );
+        const doorDist = Math.hypot(
+          localPosRef.current.x - GUARD_INTERACT_POINT.x,
+          localPosRef.current.y - GUARD_INTERACT_POINT.y
+        );
+        const isNearGuardNow =
+          Math.min(guardDist, doorDist) < GUARD_INTERACT_POINT.radius;
+        if (isNearGuardNow !== nearGuardRef.current) {
+          nearGuardRef.current = isNearGuardNow;
+          setNearGuard(isNearGuardNow);
+        }
+
+        // Backroom VIP Cocktail Bar & Lever Slot Machines proximity
+        const isInRightRoom =
+          secretRoomUnlockedRef.current &&
+          localPosRef.current.x > SECRET_WALL_X + SECRET_WALL_W / 2;
+        if (isInRightRoom !== inCasinoRoomRef.current) {
+          inCasinoRoomRef.current = isInRightRoom;
+          setInCasinoRoom(isInRightRoom);
+        }
+
+        const vipDist = Math.hypot(
+          localPosRef.current.x - VIP_BAR_INTERACT_POINT.x,
+          localPosRef.current.y - VIP_BAR_INTERACT_POINT.y
+        );
+        const isNearVipNow = secretRoomUnlockedRef.current && vipDist < VIP_BAR_INTERACT_POINT.radius;
+        if (isNearVipNow !== nearVipBarRef.current) {
+          nearVipBarRef.current = isNearVipNow;
+          setNearVipBar(isNearVipNow);
+        }
+
+        let closestSlot: string | null = null;
+        let closestSlotDist = Infinity;
+        if (secretRoomUnlockedRef.current) {
+          for (const m of SLOT_MACHINES) {
+            const d = Math.hypot(
+              localPosRef.current.x - (m.x + m.w / 2),
+              localPosRef.current.y - (m.y + m.h + 18)
+            );
+            if (d < 86 && d < closestSlotDist) {
+              closestSlotDist = d;
+              closestSlot = m.id;
+            }
+          }
+        }
+        if (closestSlot !== nearSlotIdRef.current) {
+          nearSlotIdRef.current = closestSlot;
+          setNearSlotId(closestSlot);
+        }
       }
+
+      // Smoothly animate Security Guard stepping aside when unlocked
+      const targetGuardY = secretRoomUnlockedRef.current
+        ? GUARD_UNLOCKED_POS.y
+        : GUARD_LOCKED_POS.y;
+      guardYRef.current += (targetGuardY - guardYRef.current) * Math.min(1, dt * 6);
 
       // 2b. Smoothly interpolate Cafe Cat position between server ticks
       const serverCat = catRef.current;
@@ -677,10 +901,11 @@ export function CafeWorld({
 
       const halfViewW = viewW / (2 * cameraRef.current.zoom);
       const halfViewH = viewH / (2 * cameraRef.current.zoom);
+      const maxWorldX = secretRoomUnlockedRef.current ? WORLD_WIDTH : MAIN_ROOM_WIDTH + 96;
       const clampedX =
-        WORLD_WIDTH <= halfViewW * 2
-          ? WORLD_WIDTH / 2
-          : Math.max(halfViewW, Math.min(WORLD_WIDTH - halfViewW, focusX));
+        maxWorldX <= halfViewW * 2
+          ? maxWorldX / 2
+          : Math.max(halfViewW, Math.min(maxWorldX - halfViewW, focusX));
       const clampedY =
         WORLD_HEIGHT <= halfViewH * 2
           ? WORLD_HEIGHT / 2
@@ -689,7 +914,37 @@ export function CafeWorld({
       cameraRef.current.x += (clampedX - cameraRef.current.x) * Math.min(1, dt * 7);
       cameraRef.current.y += (clampedY - cameraRef.current.y) * Math.min(1, dt * 7);
 
+      // Smooth playful drunk camera rotation when player has been drinking at the VIP Cocktail Bar
+      const wallNowMs = Date.now();
+      let drunkIntensity = 0;
+      let displayTipsyLevel = 0;
+      if (me && (me.drunkLevel ?? 0) > 0 && (me.drunkUntil ?? 0) > wallNowMs) {
+        const remainingMs = (me.drunkUntil ?? 0) - wallNowMs;
+        const fade = Math.min(1, remainingMs / 6000);
+        const level = Math.min(3, me.drunkLevel ?? 1);
+        drunkIntensity = (level / 3) * fade;
+        displayTipsyLevel = level;
+      }
+      if (displayTipsyLevel !== activeTipsyLevelRef.current) {
+        activeTipsyLevelRef.current = displayTipsyLevel;
+        setActiveTipsyLevel(displayTipsyLevel);
+      }
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const maxRoll = prefersReducedMotion ? 0.045 : 0.145;
+      const targetRoll =
+        drunkIntensity > 0.01
+          ? (Math.sin(timeSec * 0.95) * 0.72 + Math.sin(timeSec * 1.65) * 0.28) *
+            maxRoll *
+            (0.45 + 0.55 * drunkIntensity)
+          : 0;
+      cameraRef.current.roll += (targetRoll - cameraRef.current.roll) * Math.min(1, dt * 3.5);
+
       // 5. Render world
+      const fb = secretRoomFeedbackRef.current;
       ctx.save();
       ctx.scale(dpr, dpr);
       renderCafeWorld({
@@ -699,15 +954,23 @@ export function CafeWorld({
         cameraX: cameraRef.current.x,
         cameraY: cameraRef.current.y,
         zoom: cameraRef.current.zoom,
+        cameraRoll: cameraRef.current.roll,
+        drunkIntensity,
         time: timeSec,
         localPlayerId,
         players: renderList,
         tables: tablesRef.current,
         nearbyTableId: nearbyTableRef.current,
         nearTeaBar: nearTeaBarRef.current,
+        nearVipBar: nearVipBarRef.current,
+        nearSlotId: nearSlotIdRef.current,
         nearJukebox: nearJukeboxRef.current,
         nearDancer: nearDancerRef.current,
         nearCat: nearCatRef.current,
+        nearGuard: nearGuardRef.current,
+        secretRoomUnlocked: secretRoomUnlockedRef.current,
+        guardPosY: guardYRef.current,
+        guardSpeech: fb ? { text: fb.message, ok: fb.ok, at: fb.at } : null,
         musicPlaying: musicRef.current.playing,
         dancerTips: dancerTipsRef.current,
         tipEvents: tipEventsRef.current,
@@ -741,14 +1004,19 @@ export function CafeWorld({
     const sx = e.clientX - rect.left;
     const sy = e.clientY - rect.top;
 
-    // Convert screen coords to world coords
-    const wx =
-      (sx - rect.width / 2) / cameraRef.current.zoom + cameraRef.current.x;
-    const wy =
-      (sy - rect.height / 2) / cameraRef.current.zoom + cameraRef.current.y;
+    // Convert screen coords to world coords (including inverse drunk camera rotation!)
+    const dxScreen = sx - rect.width / 2;
+    const dyScreen = sy - rect.height / 2;
+    const cosR = Math.cos(-cameraRef.current.roll);
+    const sinR = Math.sin(-cameraRef.current.roll);
+    const unrotX = dxScreen * cosR - dyScreen * sinR;
+    const unrotY = dxScreen * sinR + dyScreen * cosR;
+    const wx = unrotX / cameraRef.current.zoom + cameraRef.current.x;
+    const wy = unrotY / cameraRef.current.zoom + cameraRef.current.y;
 
     // Check if user tapped on a table or its chairs
     for (const t of CAFE_TABLES) {
+      if (t.x > SECRET_WALL_X && !secretRoomUnlockedRef.current) continue;
       if (
         Math.abs(wx - t.x) <= t.width / 2 + 34 &&
         Math.abs(wy - t.y) <= t.height / 2 + 44
@@ -762,6 +1030,51 @@ export function CafeWorld({
           const standX = t.x + Math.cos(ang) * (t.width / 2 + 42);
           const standY = t.y + Math.sin(ang) * (t.height / 2 + 42);
           walkGoalRef.current = { x: standX, y: standY, at: Date.now(), targetTableId: t.id };
+        }
+        return;
+      }
+    }
+
+    // Check if user tapped on a Backroom Lever Slot Machine
+    if (secretRoomUnlockedRef.current) {
+      for (const m of SLOT_MACHINES) {
+        if (
+          wx >= m.x - 10 &&
+          wx <= m.x + m.w + 18 &&
+          wy >= m.y - 10 &&
+          wy <= m.y + m.h + 22
+        ) {
+          const standX = m.x + m.w / 2;
+          const standY = m.y + m.h + 24;
+          const dist = Math.hypot(localPosRef.current.x - standX, localPosRef.current.y - standY);
+          if (dist < 86) {
+            openSlotMachine(m.id);
+          } else {
+            walkGoalRef.current = { x: standX, y: standY, at: Date.now(), openSlotId: m.id };
+          }
+          return;
+        }
+      }
+
+      // Check if user tapped on Backroom VIP Cocktail Bar
+      if (
+        wx >= VIP_BAR_RECT.x - 14 &&
+        wx <= VIP_BAR_RECT.x + VIP_BAR_RECT.w + 14 &&
+        wy >= VIP_BAR_RECT.y - 10 &&
+        wy <= VIP_BAR_RECT.y + VIP_BAR_RECT.h + 26
+      ) {
+        const dist = Math.hypot(
+          localPosRef.current.x - VIP_BAR_INTERACT_POINT.x,
+          localPosRef.current.y - VIP_BAR_INTERACT_POINT.y
+        );
+        if (dist < VIP_BAR_INTERACT_POINT.radius) {
+          onOrderDrink('cocktail');
+        } else {
+          walkGoalRef.current = {
+            x: VIP_BAR_INTERACT_POINT.x,
+            y: VIP_BAR_INTERACT_POINT.y,
+            at: Date.now(),
+          };
         }
         return;
       }
@@ -864,8 +1177,8 @@ export function CafeWorld({
         setEmoteOpen(false);
       } else {
         walkGoalRef.current = {
-          x: 772,
-          y: 158,
+          x: JUKEBOX_INTERACT_POINT.x - 50,
+          y: JUKEBOX_INTERACT_POINT.y - 4,
           at: Date.now(),
           openJukebox: true,
         };
@@ -873,9 +1186,45 @@ export function CafeWorld({
       return;
     }
 
+    // Check if user tapped on Security Guard, guarded entrance, or locked right room
+    const tappedGuard =
+      Math.hypot(wx - GUARD_LOCKED_POS.x, wy - guardYRef.current) <= 38;
+    const tappedDoorway =
+      !secretRoomUnlockedRef.current &&
+      wx >= SECRET_WALL_X - 36 &&
+      wy >= SECRET_DOOR_Y_TOP - 24 &&
+      wy <= SECRET_DOOR_Y_BOTTOM + 24;
+    const tappedLockedRightRoom =
+      !secretRoomUnlockedRef.current && wx >= SECRET_WALL_X;
+
+    if (tappedGuard || tappedDoorway || tappedLockedRightRoom) {
+      const dist = Math.min(
+        Math.hypot(
+          localPosRef.current.x - GUARD_LOCKED_POS.x,
+          localPosRef.current.y - guardYRef.current
+        ),
+        Math.hypot(
+          localPosRef.current.x - GUARD_INTERACT_POINT.x,
+          localPosRef.current.y - GUARD_INTERACT_POINT.y
+        )
+      );
+      if (dist < GUARD_INTERACT_POINT.radius) {
+        openGuardDialog();
+      } else {
+        walkGoalRef.current = {
+          x: 1548,
+          y: SECRET_DOOR_CENTER_Y,
+          at: Date.now(),
+          talkToGuard: true,
+        };
+      }
+      return;
+    }
+
     // Otherwise walk to tapped floor spot
+    const maxWalkX = secretRoomUnlockedRef.current ? WORLD_WIDTH - 52 : SECRET_WALL_X - 24;
     walkGoalRef.current = {
-      x: Math.max(52, Math.min(WORLD_WIDTH - 52, wx)),
+      x: Math.max(52, Math.min(maxWalkX, wx)),
       y: Math.max(104, Math.min(WORLD_HEIGHT - 52, wy)),
       at: Date.now(),
     };
@@ -964,7 +1313,25 @@ export function CafeWorld({
     if (halayIds.includes(p.id)) {
       return halayIds[0] === p.id ? 'Halaybaşı' : 'Halayda';
     }
+    if (p.x > SECRET_WALL_X + SECRET_WALL_W / 2) {
+      return 'Özel Odada';
+    }
     return 'Kafede dolaşıyor';
+  };
+
+  const handleGuardPasswordSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!guardPasswordInput.trim()) return;
+    onUnlockSecretRoom(guardPasswordInput.trim());
+  };
+
+  const handleSaveRoomPassword = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = newRoomPwdInput.trim();
+    if (cleaned.length < 2) return;
+    onSetSecretRoomPassword(cleaned);
+    setEditingRoomPwd(false);
+    setNewRoomPwdInput('');
   };
 
   return (
@@ -1151,6 +1518,24 @@ export function CafeWorld({
                 </div>
               )}
             </div>
+
+            {/* Casino Chip Balance & Tipsy Indicator when inside the backroom or tipsy */}
+            {(inCasinoRoom || activeTipsyLevel > 0) && (
+              <div className="pl-2.5 border-l border-amber-200/12 flex items-center gap-2 text-xs whitespace-nowrap">
+                {inCasinoRoom && (
+                  <span className="inline-flex items-center gap-1 font-mono-num font-bold text-amber-300">
+                    <Coins className="w-3.5 h-3.5 text-amber-400" />
+                    {localPlayer?.chips ?? STARTING_CHIPS}
+                  </span>
+                )}
+                {activeTipsyLevel > 0 && (
+                  <span className="text-[11px] font-semibold text-rose-300">
+                    {inCasinoRoom ? '· ' : ''}
+                    {activeTipsyLevel >= 3 ? 'Baş Dönüyor' : 'Çakırkeyif'}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Jukebox, Sound Toggle & Leave Room */}
@@ -1241,8 +1626,12 @@ export function CafeWorld({
               {/* Contextual Proximity CTA */}
               {nearbyTableDef && (() => {
                 const nearSession = tables[nearbyTableDef.id];
+                const isDropInCasino =
+                  nearbyTableDef.gameType === 'roulette' || nearbyTableDef.gameType === 'blackjack';
                 const isPlayingLive =
-                  nearSession?.status === 'playing' && !nearSession.practiceMode;
+                  !isDropInCasino &&
+                  nearSession?.status === 'playing' &&
+                  !nearSession.practiceMode;
                 const isFull = nearSession
                   ? nearSession.seats.every((s) => s !== null)
                   : false;
@@ -1279,7 +1668,59 @@ export function CafeWorld({
                 );
               })()}
 
-              {!nearbyTableDef && nearTeaBar && (
+              {!nearbyTableDef && nearSlotId && (() => {
+                const slotDef = SLOT_MACHINES.find((m) => m.id === nearSlotId);
+                if (!slotDef) return null;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => openSlotMachine(slotDef.id)}
+                    className="flex items-center gap-2 px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180f0a] font-bold text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap"
+                  >
+                    <Sparkles className="w-4 h-4" />
+                    Slot Oyna · {slotDef.label}
+                  </button>
+                );
+              })()}
+
+              {!nearbyTableDef && !nearSlotId && nearVipBar && (
+                <div className="flex flex-wrap justify-end items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onOrderDrink('cocktail')}
+                    className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180f0a] font-bold text-xs sm:text-sm shadow-xl whitespace-nowrap"
+                  >
+                    <Wine className="w-4 h-4" />
+                    Kokteyl
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOrderDrink('whiskey')}
+                    className="px-3.5 py-2.5 rounded-xl bg-[#341c11] hover:bg-[#492818] border border-amber-400/35 text-amber-100 font-semibold text-xs sm:text-sm shadow-xl whitespace-nowrap"
+                  >
+                    Viski
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onOrderDrink('raki')}
+                    className="px-3.5 py-2.5 rounded-xl bg-[#341c11] hover:bg-[#492818] border border-amber-400/35 text-amber-100 font-semibold text-xs sm:text-sm shadow-xl whitespace-nowrap"
+                  >
+                    Rakı
+                  </button>
+                  {activeTipsyLevel > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => onOrderDrink('coffee')}
+                      className="flex items-center gap-1 px-3 py-2.5 rounded-xl bg-[#22150e] hover:bg-[#332015] border border-emerald-400/35 text-emerald-200 font-semibold text-xs shadow-xl whitespace-nowrap"
+                    >
+                      <Coffee className="w-3.5 h-3.5" />
+                      Ayıl (Kahve)
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {!nearbyTableDef && !nearSlotId && !nearVipBar && nearTeaBar && (
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
@@ -1299,8 +1740,31 @@ export function CafeWorld({
                 </div>
               )}
 
-              {!nearbyTableDef && !nearTeaBar && (nearCat || nearDancer || nearJukebox || (nearHalay && !halayIds.includes(localPlayerId))) && (
+              {!nearbyTableDef && !nearSlotId && !nearVipBar && !nearTeaBar && (nearGuard || nearCat || nearDancer || nearJukebox || (nearHalay && !halayIds.includes(localPlayerId))) && (
                 <div className="flex flex-wrap justify-end items-center gap-2">
+                  {nearGuard && (!secretRoomUnlocked || isLocalHost) && (
+                    <button
+                      type="button"
+                      onClick={openGuardDialog}
+                      className={`flex items-center gap-1.5 px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm shadow-xl transition-transform active:scale-95 whitespace-nowrap ${
+                        secretRoomUnlocked
+                          ? 'bg-[#251710] hover:bg-[#362218] border border-emerald-400/35 text-emerald-200 font-semibold'
+                          : 'bg-amber-500 hover:bg-amber-400 text-[#180f0a]'
+                      }`}
+                    >
+                      {secretRoomUnlocked ? (
+                        <>
+                          <KeyRound className="w-4 h-4 text-emerald-400" />
+                          Güvenlik · Şifre Ayarı
+                        </>
+                      ) : (
+                        <>
+                          <ShieldCheck className="w-4 h-4" />
+                          Güvenliğe Şifre Söyle
+                        </>
+                      )}
+                    </button>
+                  )}
                   {nearCat && (
                     <button
                       type="button"
@@ -1464,6 +1928,159 @@ export function CafeWorld({
           </div>
         )}
       </div>
+
+      {/* Security Guard Password Dialog */}
+      {guardDialogOpen && !isSeated && (
+        <div
+          className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/55"
+          onPointerDown={(e) => {
+            if (e.target === e.currentTarget) setGuardDialogOpen(false);
+          }}
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-[#1c120c] border border-amber-300/25 shadow-2xl overflow-hidden">
+            {/* Header */}
+            <div className="flex items-center justify-between px-4 py-3 bg-[#261810] border-b border-amber-200/12">
+              <div className="flex items-center gap-2.5">
+                <div
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center border ${
+                    secretRoomUnlocked
+                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-300'
+                      : 'bg-amber-500/15 border-amber-400/35 text-amber-300'
+                  }`}
+                >
+                  {secretRoomUnlocked ? (
+                    <Unlock className="w-4 h-4" />
+                  ) : (
+                    <ShieldCheck className="w-4 h-4" />
+                  )}
+                </div>
+                <div>
+                  <h2 className="text-sm font-bold text-amber-50 leading-tight">
+                    Kapı Güvenliği
+                  </h2>
+                  <p className="text-[11px] text-amber-200/60">Özel Oda Girişi</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setGuardDialogOpen(false)}
+                aria-label="Kapat"
+                className="p-1.5 rounded-lg text-amber-200/60 hover:text-amber-100 hover:bg-[#362216] transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="p-4 space-y-3.5">
+              <div className="px-3.5 py-2.5 rounded-xl bg-[#271810] border border-amber-200/10 text-xs text-amber-100/90 leading-relaxed">
+                {secretRoomUnlocked
+                  ? '“Buyurun, geçiş izniniz açık. Özel odaya istediğiniz gibi girip çıkabilirsiniz.”'
+                  : '“Dur bakalım! Sağdaki özel odaya girmek için şifreyi söylemen gerekiyor.”'}
+              </div>
+
+              {!secretRoomUnlocked ? (
+                <form onSubmit={handleGuardPasswordSubmit} className="space-y-2.5">
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Lock className="w-3.5 h-3.5 text-amber-300/50 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <input
+                        type="text"
+                        autoFocus
+                        maxLength={32}
+                        value={guardPasswordInput}
+                        onChange={(e) => setGuardPasswordInput(e.target.value)}
+                        placeholder="Şifreyi yaz..."
+                        className="w-full pl-8 pr-3 py-2.5 rounded-xl bg-[#120b07] border border-amber-200/20 text-sm text-amber-50 placeholder:text-amber-200/35 focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-[#180f0a] text-sm font-bold transition-colors shrink-0"
+                    >
+                      Söyle
+                    </button>
+                  </div>
+
+                  {secretRoomFeedback && !secretRoomFeedback.ok && (
+                    <div className="px-3 py-2 rounded-lg bg-red-950/65 border border-red-400/30 text-xs font-medium text-red-200">
+                      {secretRoomFeedback.message}
+                    </div>
+                  )}
+                </form>
+              ) : (
+                <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-950/50 border border-emerald-400/25 text-xs font-semibold text-emerald-200">
+                  <Check className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Şifre doğrulandı, kapı senin için açıldı!</span>
+                </div>
+              )}
+
+              {/* Host-only password visibility & customization */}
+              {isLocalHost && secretRoomPassword !== null && (
+                <div className="pt-3 border-t border-amber-200/12 space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 text-amber-200/75">
+                      <Crown className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>Oda Şifresi:</span>
+                      <span className="font-mono-num font-bold text-amber-200 px-1.5 py-0.5 rounded bg-[#2d1c12] border border-amber-300/20">
+                        {secretRoomPassword}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingRoomPwd((v) => !v);
+                        setNewRoomPwdInput(secretRoomPassword);
+                      }}
+                      className="text-[11px] font-semibold text-amber-300 hover:text-amber-200 underline underline-offset-2"
+                    >
+                      {editingRoomPwd ? 'Vazgeç' : 'Değiştir'}
+                    </button>
+                  </div>
+
+                  {editingRoomPwd && (
+                    <form onSubmit={handleSaveRoomPassword} className="flex gap-1.5 pt-1">
+                      <input
+                        type="text"
+                        maxLength={24}
+                        value={newRoomPwdInput}
+                        onChange={(e) => setNewRoomPwdInput(e.target.value)}
+                        placeholder="Yeni şifre (en az 2 harf)"
+                        className="flex-1 px-2.5 py-1.5 rounded-lg bg-[#120b07] border border-amber-200/20 text-xs text-amber-50 focus:outline-none focus:border-amber-400"
+                      />
+                      <button
+                        type="submit"
+                        disabled={newRoomPwdInput.trim().length < 2}
+                        className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 disabled:opacity-40 text-[#180f0a] text-xs font-bold transition-colors"
+                      >
+                        Kaydet
+                      </button>
+                    </form>
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive Mechanical Lever Slot Machine Modal */}
+      {activeSlotMachineId && !isSeated && (() => {
+        const machine = SLOT_MACHINES.find((m) => m.id === activeSlotMachineId);
+        if (!machine) return null;
+        return (
+          <SlotMachineModal
+            machine={machine}
+            localPlayerId={localPlayerId}
+            chips={localPlayer?.chips ?? STARTING_CHIPS}
+            lastResult={lastSlotResult}
+            leaderboard={slotLeaderboard}
+            onSpin={onSpinSlot}
+            onRefillChips={onRefillChips}
+            onClose={() => setActiveSlotMachineId(null)}
+          />
+        );
+      })()}
     </div>
   );
 }

@@ -57,6 +57,10 @@ import type { TelephoneClientState } from '../shared/telephone';
 import type { ExquisiteCorpseClientState } from '../shared/exquisiteCorpse';
 import type { ScribbleArtClientState } from '../shared/scribbleArt';
 import type { FarkleState } from '../shared/farkle';
+import type { KoridorState } from '../shared/koridor';
+import type { EmlakState } from '../shared/emlak';
+import type { RouletteState } from '../shared/roulette';
+import type { BlackjackClientState } from '../shared/blackjack';
 import { ChessBoard } from './games/ChessBoard';
 import { TurkishCheckersBoard } from './games/TurkishCheckersBoard';
 import { BattleshipBoard } from './games/BattleshipBoard';
@@ -72,6 +76,10 @@ import { TelephoneBoard } from './games/TelephoneBoard';
 import { ExquisiteCorpseBoard } from './games/ExquisiteCorpseBoard';
 import { ScribbleArtBoard } from './games/ScribbleArtBoard';
 import { FarkleBoard } from './games/FarkleBoard';
+import { KoridorBoard } from './games/KoridorBoard';
+import { EmlakBoard } from './games/EmlakBoard';
+import { RouletteBoard } from './games/RouletteBoard';
+import { BlackjackBoard } from './games/BlackjackBoard';
 import { sound } from '../game/sound';
 import { MusicPlayerPopover } from './MusicPlayerPopover';
 import { EmotePicker, TableEmoteOverlay, type EmoteEvent } from './EmotePicker';
@@ -116,6 +124,7 @@ interface TableModalProps {
   onRematch: () => void;
   onReturnToLobby: () => void;
   onSendChat: (text: string) => void;
+  onRefillChips: () => void;
 }
 
 export function TableModal({
@@ -142,6 +151,7 @@ export function TableModal({
   onRematch,
   onReturnToLobby,
   onSendChat,
+  onRefillChips,
 }: TableModalProps) {
   const [copied, setCopied] = useState(false);
   const [musicOpen, setMusicOpen] = useState(false);
@@ -160,7 +170,13 @@ export function TableModal({
   const isReady = !isSpectator && table.readyPlayerIds.includes(localPlayer.id);
   const spectatorIds = table.spectatorIds ?? [];
   const hasOpenSeat = table.seats.some((s) => s === null);
-  const canSitNow = isSpectator && hasOpenSeat && (table.status === 'open' || table.practiceMode);
+  const canSitNow =
+    isSpectator &&
+    hasOpenSeat &&
+    (table.status === 'open' ||
+      table.practiceMode ||
+      table.gameType === 'roulette' ||
+      table.gameType === 'blackjack');
 
   const noop = () => {};
   const safeAction = isSpectator ? noop : onTableAction;
@@ -1538,6 +1554,26 @@ export function TableModal({
               );
             })()}
 
+            {/* Koridor Rules Quick Card */}
+            {table.gameType === 'koridor' && (
+              <div className="p-3.5 rounded-xl bg-[#160d08] border border-amber-200/12 space-y-1.5 text-xs text-amber-100/80">
+                <div className="font-semibold text-amber-200">Koridor Kuralları (2–4 Kişilik)</div>
+                <p className="text-[11px] leading-relaxed text-amber-100/65">
+                  Sıran geldiğinde piyonunu 1 kare ilerlet ya da rakibin yolunu kesmek için tahtaya 2 karelik bir duvar koy. 2 kişide 10, 3 kişide 6, 4 kişide 5 duvar hakkın olur. Hiçbir oyuncunun hedef kenara çıkış yolu tamamen kapatılamaz — karşı kenara ilk ulaşan kazanır!
+                </p>
+              </div>
+            )}
+
+            {/* Anadolu Emlak Rules Quick Card */}
+            {table.gameType === 'emlak' && (
+              <div className="p-3.5 rounded-xl bg-[#160d08] border border-amber-200/12 space-y-1.5 text-xs text-amber-100/80">
+                <div className="font-semibold text-amber-200">Anadolu Emlak Kuralları (2–4 Kişilik)</div>
+                <p className="text-[11px] leading-relaxed text-amber-100/65">
+                  Herkes 15.000 ₺ ile Başlangıç noktasından yola çıkar. Kars&apos;tan İstanbul Boğaz&apos;a kadar Türkiye şehirlerinin ve ulaşım hatlarının tapusunu satın al, aynı renk grubunu tamamlayınca 2× kira topla ve ev/otel dikerek rakiplerini iflas ettir!
+                </p>
+              </div>
+            )}
+
             </div>
 
             {/* Invite Friend Room Code Strip */}
@@ -1743,6 +1779,44 @@ export function TableModal({
             onAction={safeAction}
             onRematch={safeRematch}
             onReturnToLobby={safeReturnLobby}
+          />
+        ) : table.gameType === 'koridor' ? (
+          <KoridorBoard
+            state={table.state as KoridorState}
+            mySeat={effectiveSeat}
+            practiceMode={effectivePractice}
+            seatNames={seatNames}
+            onAction={safeAction}
+            onRematch={safeRematch}
+          />
+        ) : table.gameType === 'emlak' ? (
+          <EmlakBoard
+            state={table.state as EmlakState}
+            mySeat={effectiveSeat}
+            practiceMode={effectivePractice}
+            seatNames={seatNames}
+            onAction={safeAction}
+            onRematch={safeRematch}
+          />
+        ) : table.gameType === 'roulette' ? (
+          <RouletteBoard
+            state={table.state as RouletteState}
+            localPlayer={localPlayer}
+            players={players}
+            seatIds={table.seats}
+            isSpectator={isSpectator}
+            onAction={safeAction}
+            onRefillChips={onRefillChips}
+          />
+        ) : table.gameType === 'blackjack' ? (
+          <BlackjackBoard
+            state={table.state as BlackjackClientState}
+            localPlayer={localPlayer}
+            players={players}
+            seatIds={table.seats}
+            isSpectator={isSpectator}
+            onAction={safeAction}
+            onRefillChips={onRefillChips}
           />
         ) : (
           <Okey101Board

@@ -25,9 +25,12 @@ import type {
   RoomMusicState,
   ScribbleArtOptions,
   ServerMessage,
+  SlotLeaderboardEntry,
+  SlotSpinResult,
   TableSession,
   TelephoneOptions,
 } from '../shared/types';
+import { isAlcoholicDrink } from '../shared/types';
 import type { EmoteEvent } from '../components/EmotePicker';
 import { sound } from '../game/sound';
 
@@ -51,6 +54,11 @@ export interface CafeSessionState {
   catPetEvents: CatPetEvent[];
   halayIds: string[];
   recentEmotes: EmoteEvent[];
+  secretRoomUnlocked: boolean;
+  secretRoomPassword: string | null;
+  secretRoomFeedback: { ok: boolean; message: string; at: number } | null;
+  lastSlotResult: SlotSpinResult | null;
+  slotLeaderboard: SlotLeaderboardEntry[];
   error: string | null;
   toast: string | null;
 }
@@ -79,6 +87,11 @@ export function useCafeSocket() {
     catPetEvents: [],
     halayIds: [],
     recentEmotes: [],
+    secretRoomUnlocked: false,
+    secretRoomPassword: null,
+    secretRoomFeedback: null,
+    lastSlotResult: null,
+    slotLeaderboard: [],
     error: null,
     toast: null,
   });
@@ -196,6 +209,14 @@ export function useCafeSocket() {
           catPetEvents: [],
           halayIds: msg.snapshot.halayIds ?? [],
           recentEmotes: [],
+          secretRoomUnlocked: Boolean(msg.snapshot.secretRoomUnlocked),
+          secretRoomPassword:
+            typeof msg.snapshot.secretRoomPassword === 'string'
+              ? msg.snapshot.secretRoomPassword
+              : null,
+          secretRoomFeedback: null,
+          lastSlotResult: null,
+          slotLeaderboard: msg.snapshot.slotLeaderboard ?? [],
           error: null,
         }));
       } else if (msg.type === 'room:error') {
@@ -214,12 +235,18 @@ export function useCafeSocket() {
           catPetEvents: [],
           halayIds: [],
           recentEmotes: [],
+          secretRoomUnlocked: false,
+          secretRoomPassword: null,
+          secretRoomFeedback: null,
+          lastSlotResult: null,
+          slotLeaderboard: [],
           error: msg.message,
         }));
       } else if (msg.type === 'room:host') {
         setState((prev) => ({
           ...prev,
           hostId: msg.hostId,
+          secretRoomPassword: msg.hostId === prev.playerId ? prev.secretRoomPassword : null,
         }));
       } else if (msg.type === 'room:kicked') {
         pendingJoinRef.current = null;
@@ -237,9 +264,59 @@ export function useCafeSocket() {
           catPetEvents: [],
           halayIds: [],
           recentEmotes: [],
+          secretRoomUnlocked: false,
+          secretRoomPassword: null,
+          secretRoomFeedback: null,
+          lastSlotResult: null,
+          slotLeaderboard: [],
           error: msg.reason,
           toast: null,
         }));
+      } else if (msg.type === 'secret_room:result') {
+        if (msg.ok) {
+          sound.playDoorUnlock();
+        } else {
+          sound.playGuardDeny();
+        }
+        setState((prev) => ({
+          ...prev,
+          secretRoomUnlocked: msg.ok ? true : prev.secretRoomUnlocked,
+          secretRoomFeedback: {
+            ok: msg.ok,
+            message: msg.message,
+            at: Date.now(),
+          },
+        }));
+      } else if (msg.type === 'secret_room:password') {
+        setState((prev) => ({
+          ...prev,
+          secretRoomPassword: msg.password,
+        }));
+      } else if (msg.type === 'slot:result') {
+        setState((prev) => ({
+          ...prev,
+          lastSlotResult: msg.result,
+        }));
+      } else if (msg.type === 'slot:leaderboard') {
+        setState((prev) => ({
+          ...prev,
+          slotLeaderboard: msg.leaderboard,
+        }));
+      } else if (msg.type === 'player:chips') {
+        setState((prev) => {
+          const existing = prev.players[msg.playerId];
+          if (!existing) return prev;
+          return {
+            ...prev,
+            players: {
+              ...prev.players,
+              [msg.playerId]: {
+                ...existing,
+                chips: msg.chips,
+              },
+            },
+          };
+        });
       } else if (msg.type === 'player:joined') {
         setState((prev) => {
           if (prev.players[msg.player.id]) return prev;
@@ -491,6 +568,11 @@ export function useCafeSocket() {
       catPetEvents: [],
       halayIds: [],
       recentEmotes: [],
+      secretRoomUnlocked: false,
+      secretRoomPassword: null,
+      secretRoomFeedback: null,
+      lastSlotResult: null,
+      slotLeaderboard: [],
       error: null,
       toast: null,
     }));
@@ -521,7 +603,11 @@ export function useCafeSocket() {
 
   const sendDrink = useCallback(
     (drink: DrinkType) => {
-      sound.playTeaClink();
+      if (isAlcoholicDrink(drink)) {
+        sound.playCocktailClink();
+      } else {
+        sound.playTeaClink();
+      }
       send({ type: 'player:drink', drink });
     },
     [send]
@@ -556,6 +642,20 @@ export function useCafeSocket() {
   const leaveHalay = useCallback(() => {
     send({ type: 'halay:leave' });
   }, [send]);
+
+  const unlockSecretRoom = useCallback(
+    (password: string) => {
+      send({ type: 'secret_room:unlock', password });
+    },
+    [send]
+  );
+
+  const setSecretRoomPassword = useCallback(
+    (password: string) => {
+      send({ type: 'secret_room:set_password', password });
+    },
+    [send]
+  );
 
   const sitAtTable = useCallback(
     (tableId: string, seatIndex?: number) => {
@@ -634,6 +734,19 @@ export function useCafeSocket() {
     send({ type: 'table:return_lobby' });
   }, [send]);
 
+  const spinSlotMachine = useCallback(
+    (machineId: string, bet: number) => {
+      sound.playSlotLever();
+      send({ type: 'slot:spin', machineId, bet });
+    },
+    [send]
+  );
+
+  const refillChips = useCallback(() => {
+    sound.playChipClink();
+    send({ type: 'casino:refill' });
+  }, [send]);
+
   return {
     state,
     createRoom,
@@ -649,6 +762,8 @@ export function useCafeSocket() {
     petCat,
     toggleHalay,
     leaveHalay,
+    unlockSecretRoom,
+    setSecretRoomPassword,
     sitAtTable,
     leaveTable,
     spectateTable,
@@ -659,6 +774,8 @@ export function useCafeSocket() {
     updateTableOptions,
     sendRematch,
     returnToTableLobby,
+    spinSlotMachine,
+    refillChips,
     showToast,
   };
 }

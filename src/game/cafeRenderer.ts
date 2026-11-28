@@ -2,10 +2,20 @@ import {
   CAFE_EMOTES,
   CAFE_TABLES,
   DANCER_POS,
+  GUARD_LOCKED_POS,
   JUKEBOX_INTERACT_POINT,
   JUKEBOX_RECT,
+  MAIN_ROOM_WIDTH,
+  SECRET_DOOR_CENTER_Y,
+  SECRET_DOOR_Y_BOTTOM,
+  SECRET_DOOR_Y_TOP,
+  SECRET_WALL_W,
+  SECRET_WALL_X,
+  SLOT_MACHINES,
   TEA_BAR_INTERACT_POINT,
   TEA_BAR_RECT,
+  VIP_BAR_INTERACT_POINT,
+  VIP_BAR_RECT,
   WORLD_HEIGHT,
   WORLD_WIDTH,
   type CafeCatState,
@@ -13,6 +23,7 @@ import {
   type CafeTableDef,
   type CatPetEvent,
   type DancerTipEvent,
+  type SlotMachineDef,
   type TableSession,
 } from '../shared/types';
 
@@ -37,15 +48,23 @@ export interface CafeRenderInput {
   cameraX: number;
   cameraY: number;
   zoom: number;
+  cameraRoll?: number;
+  drunkIntensity?: number;
   time: number;
   localPlayerId: string;
   players: RenderPlayer[];
   tables: Record<string, TableSession>;
   nearbyTableId: string | null;
   nearTeaBar: boolean;
+  nearVipBar?: boolean;
+  nearSlotId?: string | null;
   nearJukebox?: boolean;
   nearDancer?: boolean;
   nearCat?: boolean;
+  nearGuard?: boolean;
+  secretRoomUnlocked?: boolean;
+  guardPosY?: number;
+  guardSpeech?: { text: string; ok: boolean; at: number } | null;
   musicPlaying?: boolean;
   dancerTips?: number;
   tipEvents?: DancerTipEvent[];
@@ -287,6 +306,246 @@ function drawTeaBar(ctx: CanvasRenderingContext2D, time: number, highlighted: bo
   ctx.restore();
 }
 
+function drawVipCocktailBar(ctx: CanvasRenderingContext2D, time: number, highlighted: boolean) {
+  const { x, y, w, h } = VIP_BAR_RECT;
+  ctx.save();
+
+  // Counter drop shadow
+  ctx.fillStyle = 'rgba(8, 4, 3, 0.48)';
+  drawRoundedRect(ctx, x + 6, y + 10, w, h, 10);
+  ctx.fill();
+
+  // Proximity highlight glow
+  if (highlighted) {
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.9)';
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, x - 5, y - 5, w + 10, h + 10, 14);
+    ctx.stroke();
+  }
+
+  // Deep mahogany counter body with brass trim
+  const bodyGrad = ctx.createLinearGradient(x, y, x, y + h);
+  bodyGrad.addColorStop(0, '#3e1e14');
+  bodyGrad.addColorStop(1, '#22100a');
+  ctx.fillStyle = bodyGrad;
+  drawRoundedRect(ctx, x, y, w, h, 10);
+  ctx.fill();
+  ctx.strokeStyle = '#c58f44';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Polished dark obsidian-marble bar surface
+  ctx.fillStyle = '#1b1416';
+  drawRoundedRect(ctx, x + 8, y + 8, w - 16, h - 18, 6);
+  ctx.fill();
+
+  // Glowing backlit bottle shelf along top back edge
+  const shelfGlow = ctx.createLinearGradient(x + 16, y + 10, x + 16, y + 34);
+  shelfGlow.addColorStop(0, 'rgba(245, 158, 11, 0.34)');
+  shelfGlow.addColorStop(1, 'rgba(245, 158, 11, 0)');
+  ctx.fillStyle = shelfGlow;
+  ctx.fillRect(x + 14, y + 10, w - 28, 22);
+
+  const bottleColors = ['#d97706', '#10b981', '#e11d48', '#f59e0b', '#38bdf8', '#a855f7', '#eab308', '#ef4444'];
+  for (let i = 0; i < 8; i++) {
+    const bx = x + 28 + i * 24;
+    const by = y + 20;
+    ctx.fillStyle = bottleColors[i];
+    ctx.beginPath();
+    ctx.arc(bx, by, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+    ctx.beginPath();
+    ctx.arc(bx - 1.5, by - 1.5, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Polished chrome cocktail shaker + ice bucket (left)
+  const shX = x + 52;
+  const shY = y + 54;
+  const shGrad = ctx.createRadialGradient(shX - 3, shY - 3, 2, shX, shY, 13);
+  shGrad.addColorStop(0, '#f8fafc');
+  shGrad.addColorStop(0.55, '#94a3b8');
+  shGrad.addColorStop(1, '#475569');
+  ctx.fillStyle = shGrad;
+  ctx.beginPath();
+  ctx.arc(shX, shY, 12, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.arc(shX, shY, 4.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Brass cocktail tray in center with Martini, Whiskey & Rakı glasses
+  ctx.fillStyle = '#a87932';
+  ctx.beginPath();
+  ctx.ellipse(x + 158, y + 54, 48, 22, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#f3d085';
+  ctx.lineWidth = 1.8;
+  ctx.stroke();
+
+  // Pink/Rose Martini cocktail glass with lime dot
+  ctx.fillStyle = '#fb7185';
+  ctx.beginPath();
+  ctx.arc(x + 132, y + 54, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#fff5f7';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+  ctx.fillStyle = '#84cc16';
+  ctx.beginPath();
+  ctx.arc(x + 135, y + 51, 2.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Amber Whiskey rocks glass with ice square
+  ctx.fillStyle = '#d97706';
+  drawRoundedRect(ctx, x + 151, y + 46, 15, 15, 3);
+  ctx.fill();
+  ctx.strokeStyle = '#fde68a';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.fillRect(x + 155, y + 50, 6, 6);
+
+  // Classic milky white Rakı glass
+  ctx.fillStyle = '#f1f5f9';
+  ctx.beginPath();
+  ctx.arc(x + 185, y + 54, 7.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  // Subtle shimmering cocktail sparkles
+  const sparkAlpha = 0.35 + Math.sin(time * 3.2) * 0.25;
+  ctx.fillStyle = `rgba(253, 224, 130, ${sparkAlpha.toFixed(2)})`;
+  ctx.beginPath();
+  ctx.arc(x + 132 + Math.cos(time * 2) * 3, y + 44, 2, 0, Math.PI * 2);
+  ctx.arc(x + 258, y + 48 + Math.sin(time * 2.4) * 3, 2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Bartender brass garnish & espresso/sobering station (right)
+  ctx.fillStyle = '#2d1a10';
+  drawRoundedRect(ctx, x + 226, y + 36, 72, 36, 6);
+  ctx.fill();
+  ctx.fillStyle = '#10b981';
+  ctx.beginPath();
+  ctx.arc(x + 246, y + 54, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath();
+  ctx.arc(x + 264, y + 54, 6.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#e2e8f0';
+  ctx.beginPath();
+  ctx.arc(x + 282, y + 54, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Brass foot rail along bottom front
+  ctx.strokeStyle = '#d9a44b';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(x + 16, y + h - 3);
+  ctx.lineTo(x + w - 16, y + h - 3);
+  ctx.stroke();
+
+  // Sign label below VIP counter
+  ctx.font = '700 13px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fde68a';
+  ctx.fillText('VIP Kokteyl Barı · Kokteyl, Viski & Rakı', x + w / 2, y + h + 18);
+
+  ctx.restore();
+}
+
+function drawSlotMachine(
+  ctx: CanvasRenderingContext2D,
+  machine: SlotMachineDef,
+  time: number,
+  highlighted: boolean
+) {
+  const { x, y, w, h, accent, label } = machine;
+  ctx.save();
+
+  // Drop shadow
+  ctx.fillStyle = 'rgba(8, 4, 3, 0.45)';
+  drawRoundedRect(ctx, x + 4, y + 7, w, h, 8);
+  ctx.fill();
+
+  // Proximity highlight aura
+  if (highlighted) {
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.95)';
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, x - 5, y - 5, w + 16, h + 10, 12);
+    ctx.stroke();
+  }
+
+  // Side mechanical pull lever arm + red bakelite ball knob (right side)
+  ctx.fillStyle = '#a1a1aa';
+  drawRoundedRect(ctx, x + w - 1, y + h / 2 - 4, 9, 8, 2);
+  ctx.fill();
+  ctx.fillStyle = '#d4d4d8';
+  ctx.fillRect(x + w + 5, y + 11, 3.2, h / 2 - 11);
+  ctx.fillStyle = '#dc2626';
+  ctx.beginPath();
+  ctx.arc(x + w + 6.6, y + 11, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.5)';
+  ctx.beginPath();
+  ctx.arc(x + w + 5, y + 9.5, 1.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Cabinet housing (vintage walnut & brushed gold)
+  const cabGrad = ctx.createLinearGradient(x, y, x, y + h);
+  cabGrad.addColorStop(0, '#4a2614');
+  cabGrad.addColorStop(1, '#261209');
+  ctx.fillStyle = cabGrad;
+  drawRoundedRect(ctx, x, y, w, h, 8);
+  ctx.fill();
+  ctx.strokeStyle = '#d49a42';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Glowing top marquee light bar
+  const pulse = 0.72 + Math.sin(time * 4 + x * 0.02) * 0.25;
+  ctx.fillStyle = accent;
+  ctx.globalAlpha = pulse;
+  drawRoundedRect(ctx, x + 8, y + 6, w - 16, 10, 4);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // 3 Miniature Ivory Reel Drums
+  ctx.fillStyle = '#140c08';
+  drawRoundedRect(ctx, x + 8, y + 20, w - 16, 22, 4);
+  ctx.fill();
+
+  const reelColors = ['#dc2626', '#f59e0b', '#10b981'];
+  for (let i = 0; i < 3; i++) {
+    const rx = x + 11 + i * 19;
+    ctx.fillStyle = '#fff9ec';
+    drawRoundedRect(ctx, rx, y + 22, 16, 18, 2.5);
+    ctx.fill();
+    ctx.fillStyle = reelColors[(i + Math.floor(x / 50)) % 3];
+    ctx.font = '800 11px "Plus Jakarta Sans", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(i === 1 ? '7' : '♦', rx + 8, y + 35);
+  }
+
+  // Brass coin tray at bottom
+  ctx.fillStyle = '#b47b35';
+  drawRoundedRect(ctx, x + 14, y + h - 10, w - 28, 6, 2);
+  ctx.fill();
+
+  // Machine nameplate below
+  ctx.font = '600 10.5px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = highlighted ? '#fde68a' : '#e7cfa9';
+  ctx.fillText(label, x + w / 2, y + h + 14);
+
+  ctx.restore();
+}
+
 function drawJukebox(
   ctx: CanvasRenderingContext2D,
   time: number,
@@ -470,7 +729,8 @@ function drawChair(
 function drawTableMiniature(
   ctx: CanvasRenderingContext2D,
   def: CafeTableDef,
-  session?: TableSession
+  session?: TableSession,
+  time = 0
 ) {
   const { x, y, width, height, gameType } = def;
 
@@ -917,6 +1177,397 @@ function drawTableMiniature(
       }
       ctx.restore();
     }
+  } else if (gameType === 'koridor') {
+    const size = 86;
+    const bx = x - size / 2;
+    const by = y - size / 2;
+
+    // Carved dark-walnut Quoridor frame
+    ctx.fillStyle = '#26140b';
+    drawRoundedRect(ctx, bx - 5, by - 5, size + 10, size + 10, 7);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(218, 174, 96, 0.5)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Recessed grid tray
+    ctx.fillStyle = '#140b06';
+    ctx.fillRect(bx, by, size, size);
+
+    // 9x9 wooden square tiles
+    const cell = size / 9;
+    const gap = 1.6;
+    for (let r = 0; r < 9; r++) {
+      for (let c = 0; c < 9; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#5b3a24' : '#4e311d';
+        ctx.fillRect(
+          bx + c * cell + gap * 0.5,
+          by + r * cell + gap * 0.5,
+          cell - gap,
+          cell - gap
+        );
+      }
+    }
+
+    // Miniature honey-cedar labyrinth walls in the grooves
+    ctx.fillStyle = '#e5b363';
+    // Horizontal walls
+    ctx.fillRect(bx + 2 * cell, by + 3 * cell - 1.2, cell * 2, 2.4);
+    ctx.fillRect(bx + 5 * cell, by + 5 * cell - 1.2, cell * 2, 2.4);
+    ctx.fillRect(bx + 3 * cell, by + 7 * cell - 1.2, cell * 2, 2.4);
+    // Vertical walls
+    ctx.fillRect(bx + 4 * cell - 1.2, by + 2 * cell, 2.4, cell * 2);
+    ctx.fillRect(bx + 6 * cell - 1.2, by + 4 * cell, 2.4, cell * 2);
+
+    // 4 colorful miniature wooden pawns
+    const miniPawns: Array<[number, number, string]> = [
+      [7, 4, '#f59e0b'], // South (Amber)
+      [1, 4, '#ef4444'], // North (Crimson)
+      [4, 7, '#10b981'], // East (Emerald)
+      [4, 1, '#3b82f6'], // West (Cobalt)
+    ];
+    for (const [pr, pc, color] of miniPawns) {
+      const px = bx + (pc + 0.5) * cell;
+      const py = by + (pr + 0.5) * cell;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(px, py, cell * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#fff5e0';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    }
+  } else if (gameType === 'roulette') {
+    const fw = width - 22;
+    const fh = height - 22;
+    // Deep emerald European roulette baize cloth
+    ctx.fillStyle = '#0f5132';
+    drawRoundedRect(ctx, x - fw / 2, y - fh / 2, fw, fh, 12);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(234, 179, 8, 0.72)';
+    ctx.lineWidth = 1.8;
+    drawRoundedRect(ctx, x - fw / 2 + 5, y - fh / 2 + 5, fw - 10, fh - 10, 8);
+    ctx.stroke();
+
+    // Left: Rotating miniature mahogany & brass Roulette wheel
+    const wx = x - fw / 2 + 54;
+    const wy = y;
+    ctx.save();
+    ctx.translate(wx, wy);
+    // Outer bowl
+    ctx.fillStyle = '#3b1f10';
+    ctx.beginPath();
+    ctx.arc(0, 0, 38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#d4a259';
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    // Rotating pocket ring
+    ctx.save();
+    ctx.rotate(time * 0.55);
+    const pockets = 18;
+    for (let i = 0; i < pockets; i++) {
+      const a0 = (i / pockets) * Math.PI * 2;
+      const a1 = ((i + 1) / pockets) * Math.PI * 2;
+      ctx.fillStyle = i === 0 ? '#15803d' : i % 2 === 0 ? '#b91c1c' : '#18181b';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, 30, a0, a1);
+      ctx.closePath();
+      ctx.fill();
+    }
+    // Inner brass turret
+    ctx.fillStyle = '#241209';
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-11, 0);
+    ctx.lineTo(11, 0);
+    ctx.moveTo(0, -11);
+    ctx.lineTo(0, 11);
+    ctx.stroke();
+    ctx.restore();
+
+    // Orbiting miniature ivory ball
+    const ballAng = -time * 1.4;
+    ctx.fillStyle = '#fffbeb';
+    ctx.beginPath();
+    ctx.arc(Math.cos(ballAng) * 26, Math.sin(ballAng) * 26, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Right: Miniature betting grid & scattered casino chips
+    const gx = x - 14;
+    const gy = y - 34;
+    const gw = 114;
+    const gh = 68;
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(gx, gy, 14, gh - 16);
+    ctx.strokeStyle = 'rgba(245, 222, 165, 0.55)';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(gx, gy, gw, gh);
+
+    const cellW = (gw - 14) / 8;
+    const cellH = (gh - 16) / 3;
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 8; c++) {
+        ctx.fillStyle = (r + c) % 2 === 0 ? '#b91c1c' : '#1c1917';
+        ctx.fillRect(gx + 14 + c * cellW + 0.6, gy + r * cellH + 0.6, cellW - 1.2, cellH - 1.2);
+      }
+    }
+    // Outside bet bar along bottom of miniature grid
+    ctx.strokeStyle = 'rgba(245, 222, 165, 0.45)';
+    ctx.strokeRect(gx + 14, gy + gh - 16, gw - 14, 16);
+
+    // Colorful miniature chips resting on felt
+    const chips: Array<[number, number, string]> = [
+      [gx + 38, gy + 16, '#fbbf24'],
+      [gx + 68, gy + 36, '#38bdf8'],
+      [gx + 92, gy + 58, '#f43f5e'],
+    ];
+    for (const [cx, cy, col] of chips) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+  } else if (gameType === 'blackjack') {
+    const fw = width - 20;
+    const fh = height - 20;
+    // Deep emerald casino blackjack baize felt
+    ctx.fillStyle = '#0d4a2f';
+    drawRoundedRect(ctx, x - fw / 2, y - fh / 2, fw, fh, 16);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(234, 179, 8, 0.72)';
+    ctx.lineWidth = 1.8;
+    drawRoundedRect(ctx, x - fw / 2 + 5, y - fh / 2 + 5, fw - 10, fh - 10, 12);
+    ctx.stroke();
+
+    // Inner curved dealer arc stripe
+    ctx.save();
+    ctx.strokeStyle = 'rgba(245, 210, 125, 0.42)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(x, y - fh / 2 + 12, 68, 0.25, Math.PI - 0.25);
+    ctx.stroke();
+    ctx.restore();
+
+    // Mahogany 6-deck card shoe on top-right of felt
+    ctx.fillStyle = '#29150b';
+    drawRoundedRect(ctx, x + fw / 2 - 44, y - fh / 2 + 12, 26, 16, 3);
+    ctx.fill();
+    ctx.strokeStyle = '#d4a259';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = '#faf3e4';
+    ctx.fillRect(x + fw / 2 - 41, y - fh / 2 + 15, 6, 10);
+
+    // Dealer cards (1 face-up + 1 burgundy face-down hole card) at top-center
+    const dealerMiniCards: Array<{ dx: number; dy: number; rot: number; hidden?: boolean }> = [
+      { dx: -10, dy: -28, rot: -0.08 },
+      { dx: 8, dy: -27, rot: 0.1, hidden: true },
+    ];
+    for (const c of dealerMiniCards) {
+      ctx.save();
+      ctx.translate(x + c.dx, y + c.dy);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = c.hidden ? '#7c1d24' : '#fffdf7';
+      drawRoundedRect(ctx, -8, -11, 16, 22, 2.5);
+      ctx.fill();
+      ctx.strokeStyle = c.hidden ? '#e5be75' : '#c8b698';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      if (!c.hidden) {
+        ctx.fillStyle = '#18181b';
+        ctx.beginPath();
+        ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
+
+    // 5 golden player betting circles along the lower arc + fanned miniature blackjack cards
+    const boxOffsets: Array<[number, number]> = [
+      [-68, 12],
+      [-36, 32],
+      [0, 38],
+      [36, 32],
+      [68, 12],
+    ];
+    for (let i = 0; i < boxOffsets.length; i++) {
+      const [bx, by] = boxOffsets[i];
+      ctx.strokeStyle = 'rgba(234, 179, 8, 0.72)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.arc(x + bx, y + by, 8.5, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Miniature chip in center & side betting boxes
+      if (i === 1 || i === 2 || i === 3) {
+        ctx.fillStyle = i === 2 ? '#fbbf24' : i === 1 ? '#ef4444' : '#38bdf8';
+        ctx.beginPath();
+        ctx.arc(x + bx, y + by, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    }
+
+    // Fanned Ace + King miniature hand near center box
+    const playerMiniCards: Array<{ dx: number; dy: number; rot: number; red: boolean }> = [
+      { dx: -7, dy: 12, rot: -0.18, red: false },
+      { dx: 7, dy: 11, rot: 0.16, red: true },
+    ];
+    for (const c of playerMiniCards) {
+      ctx.save();
+      ctx.translate(x + c.dx, y + c.dy);
+      ctx.rotate(c.rot);
+      ctx.fillStyle = '#fffdf7';
+      drawRoundedRect(ctx, -7.5, -10, 15, 20, 2.2);
+      ctx.fill();
+      ctx.strokeStyle = '#c8b698';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+      ctx.fillStyle = c.red ? '#dc2626' : '#18181b';
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  } else if (gameType === 'emlak') {
+    const size = 108;
+    const bx = x - size / 2;
+    const by = y - size / 2;
+
+    // Walnut framed classic property board
+    ctx.fillStyle = '#2d190e';
+    drawRoundedRect(ctx, bx - 4, by - 4, size + 8, size + 8, 6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(226, 185, 108, 0.65)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Cream parchment perimeter + soft sage central felt
+    ctx.fillStyle = '#efe5cf';
+    ctx.fillRect(bx, by, size, size);
+    const rim = 16;
+    ctx.fillStyle = '#cfe4cf';
+    ctx.fillRect(bx + rim, by + rim, size - rim * 2, size - rim * 2);
+    ctx.strokeStyle = '#5c4632';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(bx + rim, by + rim, size - rim * 2, size - rim * 2);
+
+    // 4 Corner gold/amber landmark tiles
+    const corners: Array<[number, number, string]> = [
+      [bx + size - rim, by + size - rim, '#d97706'], // Başlangıç
+      [bx, by + size - rim, '#78716c'], // Nezaret
+      [bx, by, '#0d9488'], // Otopark
+      [bx + size - rim, by, '#b91c1c'], // Nezarete Git
+    ];
+    for (const [cx, cy, col] of corners) {
+      ctx.fillStyle = col;
+      ctx.fillRect(cx + 1, cy + 1, rim - 2, rim - 2);
+    }
+
+    // Colorful Turkish city group bands around all 4 edges (6 inner tiles per edge)
+    const innerSpan = size - rim * 2;
+    const step = innerSpan / 6;
+    const bottomColors = ['#0284c7', '#0284c7', '#1e293b', '#92400e', '#f59e0b', '#92400e'];
+    const leftColors = ['#ea580c', '#ea580c', '#1e293b', '#db2777', '#0ea5e9', '#db2777'];
+    const topColors = ['#dc2626', '#f59e0b', '#dc2626', '#1e293b', '#ca8a04', '#ca8a04'];
+    const rightColors = ['#16a34a', '#16a34a', '#1e293b', '#1d4ed8', '#ef4444', '#1d4ed8'];
+
+    for (let i = 0; i < 6; i++) {
+      // Bottom strip
+      ctx.fillStyle = bottomColors[i];
+      ctx.fillRect(bx + rim + i * step + 0.8, by + size - rim + 1, step - 1.6, 4.5);
+      // Top strip
+      ctx.fillStyle = topColors[i];
+      ctx.fillRect(bx + rim + i * step + 0.8, by + rim - 5.5, step - 1.6, 4.5);
+      // Left strip
+      ctx.fillStyle = leftColors[i];
+      ctx.fillRect(bx + rim - 5.5, by + rim + i * step + 0.8, 4.5, step - 1.6);
+      // Right strip
+      ctx.fillStyle = rightColors[i];
+      ctx.fillRect(bx + size - rim + 1, by + rim + i * step + 0.8, 4.5, step - 1.6);
+    }
+
+    // Center diagonal Şans & Devlet Hazinesi decks
+    ctx.save();
+    ctx.translate(x - 16, y - 14);
+    ctx.rotate(-0.45);
+    ctx.fillStyle = '#f59e0b';
+    drawRoundedRect(ctx, -10, -6.5, 20, 13, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(x + 16, y + 14);
+    ctx.rotate(-0.45);
+    ctx.fillStyle = '#0284c7';
+    drawRoundedRect(ctx, -10, -6.5, 20, 13, 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0c4a6e';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+    ctx.restore();
+
+    // Two tiny ivory dice in center
+    for (const [dx, dy, rot] of [
+      [-5, 2, -0.22],
+      [6, -3, 0.25],
+    ] as const) {
+      ctx.save();
+      ctx.translate(x + dx, y + dy);
+      ctx.rotate(rot);
+      ctx.fillStyle = '#fffdf7';
+      drawRoundedRect(ctx, -4.5, -4.5, 9, 9, 2);
+      ctx.fill();
+      ctx.strokeStyle = '#a89270';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      ctx.fillStyle = '#1c140e';
+      ctx.beginPath();
+      ctx.arc(-1.8, -1.8, 0.9, 0, Math.PI * 2);
+      ctx.arc(1.8, 1.8, 0.9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Miniature green houses & red hotel + colored player tokens
+    ctx.fillStyle = '#15803d';
+    ctx.fillRect(bx + rim + 3, by + rim - 12, 4.5, 4.5);
+    ctx.fillRect(bx + rim + 9, by + rim - 12, 4.5, 4.5);
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(bx + size - rim + 6, by + rim + innerSpan - 11, 6, 5);
+
+    const miniTokens: Array<[number, number, string]> = [
+      [bx + size - 10, by + size - 7, '#f59e0b'],
+      [bx + 9, by + size - 9, '#ef4444'],
+      [bx + 10, by + 9, '#10b981'],
+      [bx + size - 9, by + 11, '#3b82f6'],
+    ];
+    for (const [tx, ty, col] of miniTokens) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(tx, ty, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+    }
   }
 }
 
@@ -924,7 +1575,8 @@ function drawTable(
   ctx: CanvasRenderingContext2D,
   def: CafeTableDef,
   session: TableSession | undefined,
-  highlighted: boolean
+  highlighted: boolean,
+  time: number
 ) {
   ctx.save();
 
@@ -964,13 +1616,15 @@ function drawTable(
   ctx.stroke();
 
   // Board miniature on tabletop
-  drawTableMiniature(ctx, def, session);
+  drawTableMiniature(ctx, def, session, time);
 
   // Clean unboxed table title & seat count below table
   const seatedCount = session ? session.seats.filter(Boolean).length : 0;
   const spectatorCount = session?.spectatorIds?.length ?? 0;
   const baseStatusText =
-    session?.status === 'playing'
+    def.gameType === 'roulette' || def.gameType === 'blackjack'
+      ? `${seatedCount}/${def.maxPlayers} Oyuncu · Açık Masa`
+      : session?.status === 'playing'
       ? session.practiceMode
         ? 'Pratik'
         : 'Oyun Sürüyor'
@@ -1137,18 +1791,54 @@ function drawPlayer(
     ctx.fill();
   }
 
-  // Carried Turkish tea or coffee cup in right hand
+  // Carried drink in right hand (Tea, Coffee, Cocktail, Whiskey, Rakı)
   if (p.drink !== 'none') {
     const hx = 14 + dirX * 4;
     const hy = 3 + dirY * 4;
-    ctx.fillStyle = '#f4ece1';
-    ctx.beginPath();
-    ctx.arc(hx, hy, 6.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = p.drink === 'tea' ? '#b02412' : '#4a2511';
-    ctx.beginPath();
-    ctx.arc(hx, hy, 4, 0, Math.PI * 2);
-    ctx.fill();
+    if (p.drink === 'cocktail') {
+      // Crystal cocktail coupe with rose liquid & green olive garnish
+      ctx.fillStyle = '#fff1f2';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f43f5e';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#84cc16';
+      ctx.beginPath();
+      ctx.arc(hx + 2, hy - 1.5, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.drink === 'whiskey') {
+      // Amber whiskey rocks glass with ice cube
+      ctx.fillStyle = '#fef3c7';
+      drawRoundedRect(ctx, hx - 6, hy - 6, 12, 12, 2.5);
+      ctx.fill();
+      ctx.fillStyle = '#b45309';
+      drawRoundedRect(ctx, hx - 4.3, hy - 4.3, 8.6, 8.6, 1.5);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.65)';
+      ctx.fillRect(hx - 2, hy - 2, 4, 4);
+    } else if (p.drink === 'raki') {
+      // Classic milky-white Rakı glass
+      ctx.fillStyle = '#cbd5e1';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 6.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f8fafc';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 4.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#f4ece1';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = p.drink === 'tea' ? '#b02412' : '#4a2511';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // Back layer for long flowing hair (hairStyle 4)
@@ -1291,6 +1981,20 @@ function drawPlayer(
     ctx.arc(0, -13, 12.5, Math.PI, Math.PI * 2);
     ctx.fill();
     ctx.fillRect(-11 + dirX * 5, -13.5, 22, 4);
+  }
+
+  // Playful floating golden bubbles when player is slightly tipsy
+  if ((p.drunkLevel ?? 0) > 0 && (p.drunkUntil ?? 0) > nowMs) {
+    const count = Math.min(3, p.drunkLevel ?? 1);
+    for (let i = 0; i < count; i++) {
+      const a = time * 2.4 + i * ((Math.PI * 2) / count);
+      const bx = Math.cos(a) * 14;
+      const by = -24 + Math.sin(a * 1.5) * 3.5;
+      ctx.fillStyle = 'rgba(253, 224, 130, 0.78)';
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.3 + (i % 2) * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   ctx.restore();
@@ -2534,6 +3238,425 @@ function drawHalayHandLinks(
   ctx.restore();
 }
 
+function drawRightRoomEntrance(
+  ctx: CanvasRenderingContext2D,
+  time: number,
+  unlocked: boolean,
+  nearGuard: boolean
+) {
+  ctx.save();
+
+  // 1. Crimson & antique-gold VIP runner carpet leading through the doorway
+  const rugX = SECRET_WALL_X - 78;
+  const rugY = SECRET_DOOR_CENTER_Y - 46;
+  const rugW = 192;
+  const rugH = 92;
+  ctx.fillStyle = '#6b1c20';
+  drawRoundedRect(ctx, rugX, rugY, rugW, rugH, 5);
+  ctx.fill();
+  ctx.strokeStyle = '#d4a14c';
+  ctx.lineWidth = 2.4;
+  ctx.strokeRect(rugX + 7, rugY + 7, rugW - 14, rugH - 14);
+  ctx.strokeStyle = 'rgba(246, 219, 165, 0.35)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(rugX + 13, rugY + 13, rugW - 26, rugH - 26);
+
+  // Brass threshold plate across the doorway floor
+  ctx.fillStyle = '#a37738';
+  ctx.fillRect(SECRET_WALL_X + 2, SECRET_DOOR_Y_TOP + 2, SECRET_WALL_W - 4, SECRET_DOOR_Y_BOTTOM - SECRET_DOOR_Y_TOP - 4);
+  ctx.fillStyle = '#d8ae63';
+  ctx.fillRect(SECRET_WALL_X + 7, SECRET_DOOR_Y_TOP + 4, SECRET_WALL_W - 14, SECRET_DOOR_Y_BOTTOM - SECRET_DOOR_Y_TOP - 8);
+
+  // 2. Carved walnut doorway jamb pillars (top & bottom of entrance)
+  ctx.fillStyle = '#4e2d18';
+  drawRoundedRect(ctx, SECRET_WALL_X - 6, SECRET_DOOR_Y_TOP - 12, SECRET_WALL_W + 12, 16, 4);
+  ctx.fill();
+  drawRoundedRect(ctx, SECRET_WALL_X - 6, SECRET_DOOR_Y_BOTTOM - 4, SECRET_WALL_W + 12, 16, 4);
+  ctx.fill();
+  ctx.strokeStyle = '#8d5b34';
+  ctx.lineWidth = 1.6;
+  ctx.strokeRect(SECRET_WALL_X - 5, SECRET_DOOR_Y_TOP - 11, SECRET_WALL_W + 10, 14);
+  ctx.strokeRect(SECRET_WALL_X - 5, SECRET_DOOR_Y_BOTTOM - 3, SECRET_WALL_W + 10, 14);
+
+  // Warm brass wall sconces flanking the entrance on the main cafe side
+  const sconceGlow = 0.72 + Math.sin(time * 2.6) * 0.12;
+  for (const sy of [SECRET_DOOR_Y_TOP - 28, SECRET_DOOR_Y_BOTTOM + 28]) {
+    const sx = SECRET_WALL_X - 4;
+    const glow = ctx.createRadialGradient(sx, sy, 2, sx, sy, 24);
+    glow.addColorStop(0, `rgba(255, 210, 120, ${0.42 * sconceGlow})`);
+    glow.addColorStop(1, 'rgba(255, 190, 90, 0)');
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    ctx.arc(sx, sy, 24, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#c48f45';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(sx, sy, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle brass plaque above the entrance on the cafe side
+  ctx.save();
+  ctx.translate(SECRET_WALL_X - 18, SECRET_DOOR_Y_TOP - 54);
+  ctx.fillStyle = '#2d1a0f';
+  drawRoundedRect(ctx, -38, -11, 76, 22, 5);
+  ctx.fill();
+  ctx.strokeStyle = unlocked ? '#34d399' : '#d49e4d';
+  ctx.lineWidth = 1.3;
+  ctx.stroke();
+  ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillStyle = unlocked ? '#a7f3d0' : '#f7d9a0';
+  ctx.fillText('ÖZEL ODA', 0, 3.5);
+  ctx.restore();
+
+  // 3. Brass stanchion posts & crimson velvet rope across the doorway
+  const postX = SECRET_WALL_X - 12;
+  const topPostY = SECRET_DOOR_Y_TOP + 8;
+  const botPostY = SECRET_DOOR_Y_BOTTOM - 8;
+
+  if (!unlocked) {
+    // Taut velvet rope draped gently across the entrance
+    ctx.save();
+    ctx.strokeStyle = 'rgba(10, 5, 3, 0.38)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(postX + 2, topPostY + 4);
+    ctx.quadraticCurveTo(postX - 9, SECRET_DOOR_CENTER_Y + 4, postX + 2, botPostY + 4);
+    ctx.stroke();
+
+    ctx.strokeStyle = nearGuard ? '#dc2626' : '#991b1b';
+    ctx.lineWidth = 4.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(postX, topPostY);
+    ctx.quadraticCurveTo(postX - 11, SECRET_DOOR_CENTER_Y, postX, botPostY);
+    ctx.stroke();
+
+    // Gold braided sheen on rope
+    ctx.strokeStyle = 'rgba(253, 224, 130, 0.42)';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([4, 5]);
+    ctx.beginPath();
+    ctx.moveTo(postX, topPostY);
+    ctx.quadraticCurveTo(postX - 11, SECRET_DOOR_CENTER_Y, postX, botPostY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  } else {
+    // Unhooked velvet rope neatly draped back toward the upper doorframe
+    ctx.save();
+    ctx.strokeStyle = '#991b1b';
+    ctx.lineWidth = 4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(postX, topPostY);
+    ctx.quadraticCurveTo(postX + 8, topPostY - 12, postX + 12, topPostY - 22);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Draw the two brass stanchion posts
+  for (const py of [topPostY, botPostY]) {
+    ctx.fillStyle = 'rgba(10, 6, 4, 0.4)';
+    ctx.beginPath();
+    ctx.ellipse(postX + 2, py + 3, 8.5, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#8b5e24';
+    ctx.beginPath();
+    ctx.arc(postX, py, 7.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ecc06b';
+    ctx.beginPath();
+    ctx.arc(postX, py - 1, 4.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fef3c7';
+    ctx.beginPath();
+    ctx.arc(postX - 1.3, py - 2.2, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+function drawSecurityGuard(
+  ctx: CanvasRenderingContext2D,
+  px: number,
+  py: number,
+  time: number,
+  nowMs: number,
+  unlocked: boolean,
+  nearGuard: boolean,
+  guardSpeech: { text: string; ok: boolean; at: number } | null
+) {
+  ctx.save();
+
+  const breath = Math.sin(time * 2.1) * 0.9;
+
+  // Interactive ground ring when local player approaches the guard
+  if (nearGuard) {
+    const pulse = 0.55 + Math.sin(time * 4.2) * 0.25;
+    ctx.strokeStyle = unlocked
+      ? `rgba(52, 211, 153, ${pulse})`
+      : `rgba(245, 194, 107, ${pulse})`;
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(px, py + 14, 24, 14, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(8, 5, 3, 0.42)';
+  ctx.beginPath();
+  ctx.ellipse(px, py + 15, 19, 10.5, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.save();
+  ctx.translate(px, py + breath);
+
+  // Sturdy polished shoes
+  ctx.fillStyle = '#0f172a';
+  ctx.beginPath();
+  ctx.ellipse(-6.5, 13.5, 5.2, 3.3, 0, 0, Math.PI * 2);
+  ctx.ellipse(6.5, 13.5, 5.2, 3.3, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Broad-shouldered tailored dark navy/charcoal security suit jacket
+  const suitGrad = ctx.createLinearGradient(-19, -4, 19, 12);
+  suitGrad.addColorStop(0, '#273449');
+  suitGrad.addColorStop(0.5, '#1b2535');
+  suitGrad.addColorStop(1, '#111827');
+  ctx.fillStyle = suitGrad;
+  ctx.beginPath();
+  ctx.ellipse(0, 3.5, 19, 13, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(10, 14, 22, 0.72)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Crisp white shirt collar & dark crimson tie (facing slightly left toward main cafe)
+  ctx.fillStyle = '#f8fafc';
+  ctx.beginPath();
+  ctx.moveTo(-6, -1);
+  ctx.lineTo(1, -1);
+  ctx.lineTo(-2.5, 8.5);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#991b1b';
+  ctx.beginPath();
+  ctx.moveTo(-3.4, -0.5);
+  ctx.lineTo(-1.6, -0.5);
+  ctx.lineTo(-1.2, 8);
+  ctx.lineTo(-2.5, 10);
+  ctx.lineTo(-3.8, 8);
+  ctx.closePath();
+  ctx.fill();
+
+  // Gleaming gold security shield badge on right lapel
+  ctx.fillStyle = '#f59e0b';
+  ctx.beginPath();
+  ctx.moveTo(7.5, 0.5);
+  ctx.lineTo(11, 1.8);
+  ctx.lineTo(10.4, 5.5);
+  ctx.lineTo(7.5, 7.2);
+  ctx.lineTo(4.6, 5.5);
+  ctx.lineTo(4, 1.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.fillStyle = '#fef3c7';
+  ctx.beginPath();
+  ctx.arc(7.5, 3.5, 1.3, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Arms: folded sternly across chest when locked, or welcoming open gesture when unlocked
+  if (!unlocked) {
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 5.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-15, 2);
+    ctx.quadraticCurveTo(-4, 10, 10, 6);
+    ctx.moveTo(15, 2);
+    ctx.quadraticCurveTo(4, 10, -10, 7);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.22)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+  } else {
+    // Relaxed welcoming hand gesturing toward the open doorway
+    const wave = Math.sin(time * 3.5) * 1.6;
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 5;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(14, 3);
+    ctx.quadraticCurveTo(21, 1, 24, -4 + wave);
+    ctx.stroke();
+    ctx.fillStyle = '#dca980';
+    ctx.beginPath();
+    ctx.arc(24, -4 + wave, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Ears + coiled transparent security earpiece wire on right ear
+  ctx.fillStyle = '#dca980';
+  ctx.beginPath();
+  ctx.arc(-12, -8, 2.7, 0, Math.PI * 2);
+  ctx.arc(12, -8, 2.7, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(226, 232, 240, 0.78)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(12, -6);
+  ctx.bezierCurveTo(15, -3, 10, 0, 13, 3);
+  ctx.stroke();
+
+  // Head
+  ctx.fillStyle = '#dca980';
+  ctx.beginPath();
+  ctx.arc(0, -8.5, 12.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(20, 12, 8, 0.45)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Neat security crew-cut hair & peaked security cap
+  ctx.fillStyle = '#1c1917';
+  ctx.beginPath();
+  ctx.arc(0, -11, 12.6, Math.PI * 1.05, Math.PI * 1.95);
+  ctx.fill();
+
+  // Dark security peaked cap with gold emblem
+  ctx.fillStyle = '#172030';
+  ctx.beginPath();
+  ctx.arc(0, -13, 12.8, Math.PI * 0.98, Math.PI * 2.02);
+  ctx.fill();
+  ctx.fillStyle = '#0f172a';
+  drawRoundedRect(ctx, -14.5, -14.2, 24, 4.2, 2);
+  ctx.fill();
+  ctx.fillStyle = '#fbbf24';
+  ctx.beginPath();
+  ctx.arc(-2, -17.2, 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Classic bodyguard black sunglasses (facing slightly left toward approaching guests)
+  const gx = -2.2;
+  ctx.fillStyle = '#090d14';
+  ctx.strokeStyle = '#cbd5e1';
+  ctx.lineWidth = 1.1;
+  drawRoundedRect(ctx, gx - 8.2, -10.2, 7.6, 5.2, 1.5);
+  ctx.fill();
+  ctx.stroke();
+  drawRoundedRect(ctx, gx + 1.2, -10.2, 7.6, 5.2, 1.5);
+  ctx.fill();
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(gx - 0.6, -7.8);
+  ctx.lineTo(gx + 1.2, -7.8);
+  ctx.stroke();
+
+  // Subtle sunglasses reflection glint
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(gx - 6.6, -6.4);
+  ctx.lineTo(gx - 3.6, -9);
+  ctx.moveTo(gx + 2.8, -6.4);
+  ctx.lineTo(gx + 5.8, -9);
+  ctx.stroke();
+
+  // Stern mustache + mouth (slight smile when unlocked)
+  ctx.strokeStyle = '#29201b';
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(gx - 3.6, -2.6);
+  ctx.quadraticCurveTo(gx, -4, gx + 3.6, -2.6);
+  ctx.stroke();
+
+  if (unlocked) {
+    ctx.strokeStyle = '#7c2d12';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.arc(gx, -1.5, 2.4, 0.15 * Math.PI, 0.85 * Math.PI);
+    ctx.stroke();
+  }
+
+  ctx.restore();
+
+  // Nameplate underneath
+  const label = unlocked ? 'Güvenlik · Açık' : 'Güvenlik';
+  ctx.font = '700 11px "Plus Jakarta Sans", sans-serif';
+  const nameW = Math.max(64, ctx.measureText(label).width + 14);
+  ctx.fillStyle = nearGuard ? 'rgba(24, 34, 52, 0.94)' : 'rgba(20, 14, 10, 0.86)';
+  drawRoundedRect(ctx, px - nameW / 2, py + 20, nameW, 18, 9);
+  ctx.fill();
+  ctx.strokeStyle = unlocked
+    ? 'rgba(52, 211, 153, 0.72)'
+    : nearGuard
+    ? 'rgba(251, 191, 36, 0.82)'
+    : 'rgba(148, 163, 184, 0.42)';
+  ctx.lineWidth = 1.1;
+  ctx.stroke();
+
+  ctx.textAlign = 'center';
+  ctx.fillStyle = unlocked ? '#a7f3d0' : nearGuard ? '#fde68a' : '#e2e8f0';
+  ctx.fillText(label, px, py + 33);
+
+  // Speech bubble above guard (active feedback or subtle prompt when nearby and locked)
+  const speechAge = guardSpeech ? nowMs - guardSpeech.at : Infinity;
+  const activeSpeech =
+    guardSpeech && speechAge >= 0 && speechAge < 4200
+      ? {
+          text: guardSpeech.text,
+          ok: guardSpeech.ok,
+          alpha: speechAge > 3400 ? Math.max(0, 1 - (speechAge - 3400) / 800) : 1,
+        }
+      : nearGuard && !unlocked
+      ? { text: 'Şifreyi söylemeden geçiş yok!', ok: false, alpha: 0.95 }
+      : null;
+
+  if (activeSpeech) {
+    ctx.save();
+    ctx.globalAlpha = activeSpeech.alpha;
+    ctx.font = '700 11.5px "Plus Jakarta Sans", sans-serif';
+    const bw = Math.min(230, Math.max(96, ctx.measureText(activeSpeech.text).width + 20));
+    const bx = px - bw / 2 - 14;
+    const by = py - 58;
+
+    ctx.fillStyle = activeSpeech.ok ? '#ecfdf5' : '#fff9ee';
+    drawRoundedRect(ctx, bx, by, bw, 25, 10);
+    ctx.fill();
+    ctx.strokeStyle = activeSpeech.ok ? '#10b981' : '#d97706';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(px - 6, by + 24);
+    ctx.lineTo(px + 4, by + 24);
+    ctx.lineTo(px - 1, by + 30);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = activeSpeech.ok ? '#065f46' : '#78350f';
+    ctx.textAlign = 'center';
+    ctx.fillText(activeSpeech.text, bx + bw / 2, by + 16.5, bw - 12);
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
 export function renderCafeWorld(input: CafeRenderInput) {
   const {
     ctx,
@@ -2542,15 +3665,23 @@ export function renderCafeWorld(input: CafeRenderInput) {
     cameraX,
     cameraY,
     zoom,
+    cameraRoll = 0,
+    drunkIntensity = 0,
     time,
     localPlayerId,
     players,
     tables,
     nearbyTableId,
     nearTeaBar,
+    nearVipBar = false,
+    nearSlotId = null,
     nearJukebox,
     nearDancer,
     nearCat,
+    nearGuard,
+    secretRoomUnlocked = false,
+    guardPosY = GUARD_LOCKED_POS.y,
+    guardSpeech = null,
     musicPlaying,
     dancerTips = 0,
     tipEvents = [],
@@ -2569,6 +3700,9 @@ export function renderCafeWorld(input: CafeRenderInput) {
 
   ctx.save();
   ctx.translate(viewWidth / 2, viewHeight / 2);
+  if (Math.abs(cameraRoll) > 0.0001) {
+    ctx.rotate(cameraRoll);
+  }
   ctx.scale(zoom, zoom);
   ctx.translate(-cameraX, -cameraY);
 
@@ -2589,19 +3723,23 @@ export function renderCafeWorld(input: CafeRenderInput) {
     }
   }
 
-  // 2. Cozy stone & wood wainscot walls
+  // 2. Cozy stone & wood wainscot walls (outer walls + dividing wall with doorway)
   ctx.fillStyle = '#25170f';
   ctx.fillRect(0, 0, WORLD_WIDTH, 90);
   ctx.fillRect(0, WORLD_HEIGHT - 36, WORLD_WIDTH, 36);
   ctx.fillRect(0, 0, 36, WORLD_HEIGHT);
   ctx.fillRect(WORLD_WIDTH - 36, 0, 36, WORLD_HEIGHT);
+  // Dividing wall between main cafe and adjacent right room (doorway between 474..614)
+  ctx.fillRect(SECRET_WALL_X, 0, SECRET_WALL_W, SECRET_DOOR_Y_TOP);
+  ctx.fillRect(SECRET_WALL_X, SECRET_DOOR_Y_BOTTOM, SECRET_WALL_W, WORLD_HEIGHT - SECRET_DOOR_Y_BOTTOM);
 
-  // Wall trim molding
+  // Wall trim molding (split neatly across both rooms)
   ctx.fillStyle = '#734729';
-  ctx.fillRect(34, 86, WORLD_WIDTH - 68, 6);
+  ctx.fillRect(34, 86, SECRET_WALL_X - 34, 6);
+  ctx.fillRect(SECRET_WALL_X + SECRET_WALL_W, 86, WORLD_WIDTH - (SECRET_WALL_X + SECRET_WALL_W) - 34, 6);
 
-  // Sunlit arched cafe windows along top right wall
-  const windowXs = [810, 995, 1170];
+  // Sunlit arched cafe windows along top wall of BOTH main cafe and right room
+  const windowXs = [1010, 1200, 1390, 1830, 2110, 2390, 2670];
   for (const wx of windowXs) {
     // Window frame
     ctx.fillStyle = '#5d3820';
@@ -2634,9 +3772,9 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.fill();
   }
 
-  // Board game wooden bookshelf at top center
+  // Board game wooden bookshelf at top center of main cafe
   ctx.fillStyle = '#4e2d18';
-  drawRoundedRect(ctx, 520, 48, 220, 74, 6);
+  drawRoundedRect(ctx, 590, 48, 220, 74, 6);
   ctx.fill();
   ctx.strokeStyle = '#7b4a29';
   ctx.lineWidth = 2;
@@ -2644,24 +3782,40 @@ export function renderCafeWorld(input: CafeRenderInput) {
   const boxColors = ['#991b1b', '#1e40af', '#166534', '#b45309', '#6d28d9', '#0f766e', '#9a3412'];
   for (let i = 0; i < 11; i++) {
     ctx.fillStyle = boxColors[i % boxColors.length];
-    ctx.fillRect(530 + i * 18.5, 58, 14, 24);
+    ctx.fillRect(600 + i * 18.5, 58, 14, 24);
     ctx.fillStyle = boxColors[(i + 3) % boxColors.length];
-    ctx.fillRect(530 + i * 18.5, 88, 14, 24);
+    ctx.fillRect(600 + i * 18.5, 88, 14, 24);
   }
 
-  // 3. Anatolian Kilim rugs
-  drawKilimRug(ctx, 710, 545, 290, 470, '#6e2321', '#c78a3b');
-  drawKilimRug(ctx, 280, 575, 240, 430, '#22473c', '#c88e42');
-  drawKilimRug(ctx, 1095, 555, 240, 430, '#5a2520', '#cfa052');
+  // 3. Anatolian Kilim rugs framing the spacious wings & Anadolu Emlak in main cafe
+  drawKilimRug(ctx, 730, 645, 290, 560, '#6e2321', '#c78a3b');
+  drawKilimRug(ctx, 1055, 570, 236, 236, '#1e463a', '#d69e47');
+  drawKilimRug(ctx, 260, 630, 250, 640, '#22473c', '#c88e42');
+  drawKilimRug(ctx, 1360, 650, 250, 600, '#5a2520', '#cfa052');
 
-  // Entrance doormat at bottom center
+  // 3b. Speakeasy Casino Carpets in the right room (Roulette + Blackjack rugs & velvet doorway runner)
+  drawKilimRug(ctx, 2080, 590, 410, 310, '#124634', '#d4a24c');
+  drawKilimRug(ctx, 2610, 590, 390, 310, '#124634', '#d4a24c');
+  ctx.save();
+  ctx.fillStyle = '#5c1820';
+  drawRoundedRect(ctx, SECRET_WALL_X + SECRET_WALL_W + 4, SECRET_DOOR_CENTER_Y - 38, 220, 76, 6);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(218, 174, 96, 0.58)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(SECRET_WALL_X + SECRET_WALL_W + 10, SECRET_DOOR_CENTER_Y - 31, 208, 62);
+  ctx.restore();
+
+  // Entrance doormat at bottom center of main cafe
   ctx.fillStyle = '#755336';
-  drawRoundedRect(ctx, 620, WORLD_HEIGHT - 64, 120, 26, 4);
+  drawRoundedRect(ctx, MAIN_ROOM_WIDTH / 2 - 60, WORLD_HEIGHT - 64, 120, 26, 4);
   ctx.fill();
   ctx.font = '600 11px "Plus Jakarta Sans", sans-serif';
   ctx.textAlign = 'center';
   ctx.fillStyle = '#edd8b6';
-  ctx.fillText('HOŞ GELDİNİZ', 680, WORLD_HEIGHT - 47);
+  ctx.fillText('HOŞ GELDİNİZ', MAIN_ROOM_WIDTH / 2, WORLD_HEIGHT - 47);
+
+  // Right-side guarded doorway, runner rug, sconces & velvet rope
+  drawRightRoomEntrance(ctx, time, secretRoomUnlocked, Boolean(nearGuard));
 
   // 4. Tap-to-walk ground ripple marker
   if (walkTarget && nowMs - walkTarget.at < 900) {
@@ -2673,22 +3827,41 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.stroke();
   }
 
-  // 5. Tea bar, Jukebox, Belly Dancer Stage Rug & Plants
+  // 5. Tea bar, VIP Cocktail Bar, Slot Machines, Jukebox, Belly Dancer Stage Rug & Corner Plants
   drawTeaBar(ctx, time, nearTeaBar);
+  drawVipCocktailBar(ctx, time, nearVipBar);
+  for (const machine of SLOT_MACHINES) {
+    drawSlotMachine(ctx, machine, time, nearSlotId === machine.id);
+  }
   drawJukebox(ctx, time, Boolean(musicPlaying), Boolean(nearJukebox));
   drawDancerStageRug(ctx, time, nowMs, Boolean(musicPlaying), Boolean(nearDancer), latestTip);
+  // Main cafe 4 corners
   drawPlant(ctx, 70, 126, time);
-  drawPlant(ctx, 1288, 126, time);
-  drawPlant(ctx, 70, 824, time);
-  drawPlant(ctx, 1288, 824, time);
+  drawPlant(ctx, MAIN_ROOM_WIDTH - 72, 126, time);
+  drawPlant(ctx, 70, WORLD_HEIGHT - 76, time);
+  drawPlant(ctx, MAIN_ROOM_WIDTH - 72, WORLD_HEIGHT - 76, time);
+  // Right room 4 corners
+  drawPlant(ctx, MAIN_ROOM_WIDTH + 36, 126, time);
+  drawPlant(ctx, WORLD_WIDTH - 72, 126, time);
+  drawPlant(ctx, MAIN_ROOM_WIDTH + 36, WORLD_HEIGHT - 76, time);
+  drawPlant(ctx, WORLD_WIDTH - 72, WORLD_HEIGHT - 76, time);
 
-  // Tea bar & Jukebox subtle floor interaction markers
+  // Tea bar, VIP bar & Jukebox subtle floor interaction markers
   if (nearTeaBar) {
     ctx.strokeStyle = 'rgba(245, 185, 92, 0.4)';
     ctx.setLineDash([5, 5]);
     ctx.lineWidth = 2;
     ctx.beginPath();
     ctx.arc(TEA_BAR_INTERACT_POINT.x, TEA_BAR_INTERACT_POINT.y, 26, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  if (nearVipBar) {
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.48)';
+    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(VIP_BAR_INTERACT_POINT.x, VIP_BAR_INTERACT_POINT.y, 28, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -2702,16 +3875,18 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.setLineDash([]);
   }
 
-  // 6. Tables, Belly Dancer, Cafe Cat & Players sorted by Y for natural 2.5D depth overlap
+  // 6. Tables, Belly Dancer, Security Guard, Cafe Cat & Players sorted by Y for natural 2.5D depth overlap
   type DrawItem =
     | { kind: 'table'; y: number; def: CafeTableDef }
     | { kind: 'dancer'; y: number }
+    | { kind: 'guard'; y: number }
     | { kind: 'cat'; y: number; cat: RenderCat }
     | { kind: 'player'; y: number; player: RenderPlayer };
 
   const items: DrawItem[] = [
     ...CAFE_TABLES.map((def) => ({ kind: 'table' as const, y: def.y, def })),
     { kind: 'dancer' as const, y: DANCER_POS.y },
+    { kind: 'guard' as const, y: guardPosY },
     ...(cat ? [{ kind: 'cat' as const, y: cat.renderY, cat }] : []),
     ...players.map((player) => ({ kind: 'player' as const, y: player.renderY, player })),
   ];
@@ -2719,7 +3894,7 @@ export function renderCafeWorld(input: CafeRenderInput) {
 
   for (const item of items) {
     if (item.kind === 'table') {
-      drawTable(ctx, item.def, tables[item.def.id], nearbyTableId === item.def.id);
+      drawTable(ctx, item.def, tables[item.def.id], nearbyTableId === item.def.id, time);
     } else if (item.kind === 'dancer') {
       drawBellyDancer(
         ctx,
@@ -2729,6 +3904,17 @@ export function renderCafeWorld(input: CafeRenderInput) {
         Boolean(nearDancer),
         latestTip,
         dancerTips
+      );
+    } else if (item.kind === 'guard') {
+      drawSecurityGuard(
+        ctx,
+        GUARD_LOCKED_POS.x,
+        guardPosY,
+        time,
+        nowMs,
+        secretRoomUnlocked,
+        Boolean(nearGuard),
+        guardSpeech
       );
     } else if (item.kind === 'cat') {
       drawCafeCat(ctx, item.cat, time, nowMs, Boolean(nearCat), catPetEvents);
@@ -2752,13 +3938,38 @@ export function renderCafeWorld(input: CafeRenderInput) {
   // 6b. Flying banknotes, gold coins & "+₺" celebration effects over characters
   drawMoneyThrowEffects(ctx, tipEvents, nowMs);
 
-  // 7. Warm brass pendant lamp light pools over each table, tea bar & dancer stage
+  // 6c. Subtle shadowed mystery veil over the adjacent right room until unlocked
+  if (!secretRoomUnlocked) {
+    ctx.fillStyle = 'rgba(14, 9, 6, 0.56)';
+    ctx.fillRect(
+      SECRET_WALL_X + SECRET_WALL_W,
+      0,
+      WORLD_WIDTH - (SECRET_WALL_X + SECRET_WALL_W),
+      WORLD_HEIGHT
+    );
+  }
+
+  // 7. Warm brass pendant lamp light pools over each table, tea bar, VIP bar, slots & dancer stage
   const dancerSpotlightBoost =
     latestTip && nowMs - latestTip.at < 2400 ? 0.2 : musicPlaying ? 0.16 : 0.12;
   const lampPoints = [
-    ...CAFE_TABLES.map((t) => ({ x: t.x, y: t.y, r: 175, a: 0.13 })),
+    ...CAFE_TABLES.map((t) => ({
+      x: t.x,
+      y: t.y,
+      r: t.gameType === 'roulette' || t.gameType === 'blackjack' ? 220 : 175,
+      a: t.gameType === 'roulette' || t.gameType === 'blackjack' ? 0.16 : 0.13,
+    })),
     { x: 270, y: 155, r: 190, a: 0.13 },
     { x: DANCER_POS.x, y: DANCER_POS.y, r: 125, a: dancerSpotlightBoost },
+    { x: SECRET_WALL_X - 18, y: SECRET_DOOR_CENTER_Y, r: 135, a: 0.12 },
+    ...(secretRoomUnlocked
+      ? [
+          { x: 1950, y: 155, r: 210, a: 0.15 },
+          { x: 2490, y: 145, r: 210, a: 0.15 },
+          { x: 2040, y: 740, r: 195, a: 0.1 },
+          { x: 2660, y: 740, r: 195, a: 0.1 },
+        ]
+      : []),
   ];
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -2775,4 +3986,21 @@ export function renderCafeWorld(input: CafeRenderInput) {
   ctx.restore();
 
   ctx.restore();
+
+  // 8. Gentle warm dreamy vignette overlay when tipsy from VIP bar drinks
+  if (drunkIntensity > 0.02) {
+    const maxR = Math.hypot(viewWidth, viewHeight) * 0.62;
+    const vg = ctx.createRadialGradient(
+      viewWidth / 2,
+      viewHeight / 2,
+      maxR * 0.38,
+      viewWidth / 2,
+      viewHeight / 2,
+      maxR
+    );
+    vg.addColorStop(0, 'rgba(245, 158, 11, 0)');
+    vg.addColorStop(1, `rgba(120, 42, 18, ${(0.28 * drunkIntensity).toFixed(3)})`);
+    ctx.fillStyle = vg;
+    ctx.fillRect(0, 0, viewWidth, viewHeight);
+  }
 }
