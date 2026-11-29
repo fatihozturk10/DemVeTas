@@ -4,11 +4,14 @@ import {
   BOARD_GAME_LABELS,
   CAFE_TABLES,
   CARD_GAME_LABELS,
+  DEFAULT_AIR_HOCKEY_OPTIONS,
   DEFAULT_BATTLESHIP_OPTIONS,
+  DEFAULT_BLOKUS_OPTIONS,
   DEFAULT_DOST_KAZIGI_OPTIONS,
   DEFAULT_EXQUISITE_CORPSE_OPTIONS,
   DEFAULT_FAKE_ARTIST_OPTIONS,
   DEFAULT_FARKLE_OPTIONS,
+  DEFAULT_LANGIRT_OPTIONS,
   DEFAULT_OKEY101_OPTIONS,
   DEFAULT_PICTIONARY_OPTIONS,
   DEFAULT_PISTI_OPTIONS,
@@ -20,7 +23,9 @@ import {
   GAME_LABELS,
   PICTIONARY_CATEGORY_LABELS,
   QUICK_CHAT_PHRASES,
+  type AirHockeyOptions,
   type BattleshipOptions,
+  type BlokusOptions,
   type BoardGameType,
   type CafeEmoteId,
   type CafePlayer,
@@ -32,6 +37,7 @@ import {
   type ExquisiteCorpseOptions,
   type FakeArtistOptions,
   type FarkleOptions,
+  type LangirtOptions,
   type Okey101Options,
   type PictionaryCategory,
   type PictionaryOptions,
@@ -61,6 +67,7 @@ import type { KoridorState } from '../shared/koridor';
 import type { EmlakState } from '../shared/emlak';
 import type { RouletteState } from '../shared/roulette';
 import type { BlackjackClientState } from '../shared/blackjack';
+import type { BlokusState } from '../shared/blokus';
 import { ChessBoard } from './games/ChessBoard';
 import { TurkishCheckersBoard } from './games/TurkishCheckersBoard';
 import { BattleshipBoard } from './games/BattleshipBoard';
@@ -78,6 +85,9 @@ import { ScribbleArtBoard } from './games/ScribbleArtBoard';
 import { FarkleBoard } from './games/FarkleBoard';
 import { KoridorBoard } from './games/KoridorBoard';
 import { EmlakBoard } from './games/EmlakBoard';
+import { LangirtGame } from './games/LangirtGame';
+import { AirHockeyGame } from './games/AirHockeyGame';
+import { BlokusBoard } from './games/BlokusBoard';
 import { RouletteBoard } from './games/RouletteBoard';
 import { BlackjackBoard } from './games/BlackjackBoard';
 import { sound } from '../game/sound';
@@ -120,11 +130,16 @@ interface TableModalProps {
     diceGame?: DiceGameType;
     farkleOptions?: Partial<FarkleOptions>;
     reversiOptions?: Partial<ReversiOptions>;
+    langirtOptions?: Partial<LangirtOptions>;
+    airHockeyOptions?: Partial<AirHockeyOptions>;
+    blokusOptions?: Partial<BlokusOptions>;
   }) => void;
+  onSwitchSeat?: (seatIndex: number) => void;
   onRematch: () => void;
   onReturnToLobby: () => void;
   onSendChat: (text: string) => void;
   onRefillChips: () => void;
+  onSubscribeRealtimeTick?: (listener: (tableId: string, state: unknown) => void) => () => void;
 }
 
 export function TableModal({
@@ -148,10 +163,12 @@ export function TableModal({
   onStartPractice,
   onTableAction,
   onUpdateOptions,
+  onSwitchSeat,
   onRematch,
   onReturnToLobby,
   onSendChat,
   onRefillChips,
+  onSubscribeRealtimeTick,
 }: TableModalProps) {
   const [copied, setCopied] = useState(false);
   const [musicOpen, setMusicOpen] = useState(false);
@@ -436,17 +453,62 @@ export function TableModal({
                 const pid = table.seats[seat.index];
                 const occupant = pid ? players[pid] : null;
                 const seatReady = pid ? table.readyPlayerIds.includes(pid) : false;
+                const canSwitchHere = !occupant && !isSpectator && Boolean(onSwitchSeat);
+                const isDualTeam =
+                  table.gameType === 'langirt' || table.gameType === 'airhockey';
+                const isRedSeat = isDualTeam && seat.index % 2 === 0;
+                const isBlueSeat = isDualTeam && seat.index % 2 === 1;
+                const blokusSeatStyles = [
+                  { box: 'bg-blue-950/35 border-blue-400/40', label: 'font-semibold text-sky-300' },
+                  { box: 'bg-amber-950/35 border-amber-400/40', label: 'font-semibold text-amber-300' },
+                  { box: 'bg-red-950/35 border-red-400/40', label: 'font-semibold text-red-300' },
+                  { box: 'bg-emerald-950/35 border-emerald-400/40', label: 'font-semibold text-emerald-300' },
+                ];
+                const blokusStyle =
+                  table.gameType === 'blokus' ? blokusSeatStyles[seat.index % 4] : null;
 
                 return (
                   <div
                     key={seat.index}
-                    className={`p-3 rounded-xl border ${
+                    onClick={() => {
+                      if (canSwitchHere && onSwitchSeat) {
+                        onSwitchSeat(seat.index);
+                      }
+                    }}
+                    className={`p-3 rounded-xl border transition-colors ${
                       occupant
-                        ? 'bg-[#2a1a11] border-amber-300/25'
+                        ? blokusStyle
+                          ? blokusStyle.box
+                          : isRedSeat
+                          ? 'bg-red-950/35 border-red-400/40'
+                          : isBlueSeat
+                          ? 'bg-blue-950/35 border-blue-400/40'
+                          : 'bg-[#2a1a11] border-amber-300/25'
+                        : canSwitchHere
+                        ? 'cursor-pointer bg-[#140c08] border-amber-200/15 border-dashed hover:border-amber-400/50 hover:bg-[#22140c]'
                         : 'bg-[#140c08] border-amber-200/10 border-dashed'
                     }`}
                   >
-                    <div className="text-[11px] text-amber-200/55">{seat.label}</div>
+                    <div className="flex items-center justify-between gap-1 text-[11px]">
+                      <span
+                        className={
+                          blokusStyle
+                            ? blokusStyle.label
+                            : isRedSeat
+                            ? 'font-semibold text-red-300/90'
+                            : isBlueSeat
+                            ? 'font-semibold text-blue-300/90'
+                            : 'text-amber-200/55'
+                        }
+                      >
+                        {seat.label}
+                      </span>
+                      {canSwitchHere && (
+                        <span className="text-[10px] font-semibold text-amber-400/80">
+                          Geç →
+                        </span>
+                      )}
+                    </div>
                     <div className="mt-1 flex items-center justify-between gap-2">
                       <span
                         className={`text-sm font-semibold truncate ${
@@ -1574,6 +1636,219 @@ export function TableModal({
               </div>
             )}
 
+            {/* Langırt Settings & 2-3-4 Player Team Guide */}
+            {table.gameType === 'langirt' && (() => {
+              const lOpts = table.langirtOptions ?? DEFAULT_LANGIRT_OPTIONS;
+              const goalTargets: Array<5 | 7 | 10> = [5, 7, 10];
+              return (
+                <div className="p-3.5 rounded-xl bg-[#160d08] border border-amber-200/12 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+                      Langırt Masa Ayarları
+                    </div>
+                    <span className="text-[11px] text-amber-200/60">2, 3 veya 4 Kişilik</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="p-2.5 rounded-xl bg-[#1d120b] border border-amber-200/10 space-y-1.5">
+                      <div className="text-xs font-semibold text-[#fbf2e4]">Hedef Gol Sayısı</div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {goalTargets.map((sc) => (
+                          <button
+                            key={sc}
+                            type="button"
+                            onClick={() =>
+                              safeUpdateOptions({ langirtOptions: { targetScore: sc } })
+                            }
+                            className={`py-1.5 rounded-md font-mono-num text-xs font-bold transition-colors ${
+                              lOpts.targetScore === sc
+                                ? 'bg-amber-500 text-[#180f0a]'
+                                : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
+                            }`}
+                          >
+                            {sc} Gol
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-[#1d120b] border border-amber-200/10 space-y-1.5">
+                      <div className="text-xs font-semibold text-[#fbf2e4]">Top & Oyun Hızı</div>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            safeUpdateOptions({ langirtOptions: { ballSpeed: 'normal' } })
+                          }
+                          className={`py-1.5 rounded-md text-xs font-bold transition-colors ${
+                            lOpts.ballSpeed === 'normal'
+                              ? 'bg-amber-500 text-[#180f0a]'
+                              : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
+                          }`}
+                        >
+                          Normal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            safeUpdateOptions({ langirtOptions: { ballSpeed: 'turbo' } })
+                          }
+                          className={`py-1.5 rounded-md text-xs font-bold transition-colors ${
+                            lOpts.ballSpeed === 'turbo'
+                              ? 'bg-amber-500 text-[#180f0a]'
+                              : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
+                          }`}
+                        >
+                          Turbo ⚡
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] leading-relaxed text-amber-100/65">
+                    • <strong className="text-amber-200">2 Kişi (1v1):</strong> Her oyuncu kendi takımının tüm çubuklarını kontrol eder.
+                    <br />• <strong className="text-amber-200">3 Kişi (2v1):</strong> İki kişilik takımda Hücum & Savunma paylaşılır, tek kalan oyuncu tam takımı yönetir.
+                    <br />• <strong className="text-amber-200">4 Kişi (2v2):</strong> Klasik eşli langırt! Boş koltuklara tıklayarak takımını veya mevkini değiştirebilirsin.
+                  </p>
+                </div>
+              );
+            })()}
+
+            {/* Air Hockey Settings */}
+            {table.gameType === 'airhockey' && (() => {
+              const ahOpts = table.airHockeyOptions ?? DEFAULT_AIR_HOCKEY_OPTIONS;
+              const goalTargets: Array<5 | 7 | 10> = [5, 7, 10];
+              return (
+                <div className="p-3.5 rounded-xl bg-[#160d08] border border-amber-200/12 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+                      Hava Hokeyi Masa Ayarları
+                    </div>
+                    <span className="text-[11px] text-amber-200/60">2 Kişilik · 1v1</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div className="p-2.5 rounded-xl bg-[#1d120b] border border-amber-200/10 space-y-1.5">
+                      <div className="text-xs font-semibold text-[#fbf2e4]">Hedef Gol Sayısı</div>
+                      <div className="grid grid-cols-3 gap-1">
+                        {goalTargets.map((sc) => (
+                          <button
+                            key={sc}
+                            type="button"
+                            onClick={() =>
+                              safeUpdateOptions({ airHockeyOptions: { targetScore: sc } })
+                            }
+                            className={`py-1.5 rounded-md font-mono-num text-xs font-bold transition-colors ${
+                              ahOpts.targetScore === sc
+                                ? 'bg-amber-500 text-[#180f0a]'
+                                : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
+                            }`}
+                          >
+                            {sc} Gol
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="p-2.5 rounded-xl bg-[#1d120b] border border-amber-200/10 space-y-1.5">
+                      <div className="text-xs font-semibold text-[#fbf2e4]">Disk Hızı</div>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            safeUpdateOptions({ airHockeyOptions: { puckSpeed: 'normal' } })
+                          }
+                          className={`py-1.5 rounded-md text-xs font-bold transition-colors ${
+                            ahOpts.puckSpeed === 'normal'
+                              ? 'bg-amber-500 text-[#180f0a]'
+                              : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
+                          }`}
+                        >
+                          Normal
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            safeUpdateOptions({ airHockeyOptions: { puckSpeed: 'turbo' } })
+                          }
+                          className={`py-1.5 rounded-md text-xs font-bold transition-colors ${
+                            ahOpts.puckSpeed === 'turbo'
+                              ? 'bg-amber-500 text-[#180f0a]'
+                              : 'bg-[#26170e] text-amber-100/70 hover:bg-[#382215]'
+                          }`}
+                        >
+                          Turbo ⚡
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] leading-relaxed text-amber-100/65">
+                    Fare veya parmağını kendi yarı sahanda gezdirerek tokmağını hareket ettir (klavyede WASD / Ok Tuşları da çalışır). Hızlı savurarak sert şut çek, rakip kaleye hedef gol sayısına ilk ulaşan kazanır!
+                  </p>
+                </div>
+              );
+            })()}
+
+            {/* Blokus Settings */}
+            {table.gameType === 'blokus' && (() => {
+              const bOpts = table.blokusOptions ?? DEFAULT_BLOKUS_OPTIONS;
+              const modes: Array<{ id: BlokusOptions['boardMode']; label: string; desc: string }> = [
+                {
+                  id: 'auto',
+                  label: 'Otomatik',
+                  desc: '1–2 kişide 14×14 Düello, 3–4 kişide 20×20 Klasik',
+                },
+                {
+                  id: 'duo14',
+                  label: '14×14 Düello',
+                  desc: 'Hızlı 2 renk kapışması (Tek kişi vs Kafe Bot)',
+                },
+                {
+                  id: 'classic20',
+                  label: '20×20 (4 Renk)',
+                  desc: 'Tam 4 köşe arenası (eksik koltuklar Kafe Bot olur)',
+                },
+              ];
+              return (
+                <div className="p-3.5 rounded-xl bg-[#160d08] border border-amber-200/12 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+                      Blokus Tahta Modu
+                    </div>
+                    <span className="text-[11px] text-amber-200/60">21 Parça · 89 Kare</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {modes.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => safeUpdateOptions({ blokusOptions: { boardMode: m.id } })}
+                        className={`p-2.5 rounded-xl border text-left transition-colors ${
+                          bOpts.boardMode === m.id
+                            ? 'bg-amber-600/20 border-amber-400 text-[#fbf2e4]'
+                            : 'bg-[#1d120b] border-amber-200/12 text-amber-100/75 hover:border-amber-200/35'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{m.label}</div>
+                        <div className="text-[10px] text-amber-200/60 mt-0.5 leading-snug">
+                          {m.desc}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  <p className="text-[11px] leading-relaxed text-amber-100/65">
+                    Her oyuncunun 21 farklı geometrik taşı vardır. Kendi rengine <strong className="text-amber-200">yalnızca köşeden</strong> bağlanarak ilerle (kenardan değemez!). En çok kareyi yerleştiren kazanır; tüm 21 taşı bitiren <strong className="text-emerald-300">+15</strong> bonus alır!
+                  </p>
+                </div>
+              );
+            })()}
+
             </div>
 
             {/* Invite Friend Room Code Strip */}
@@ -1797,6 +2072,39 @@ export function TableModal({
             seatNames={seatNames}
             onAction={safeAction}
             onRematch={safeRematch}
+          />
+        ) : table.gameType === 'langirt' ? (
+          <LangirtGame
+            session={table}
+            players={players}
+            localPlayerId={localPlayer.id}
+            isSpectator={isSpectator}
+            onAction={safeAction}
+            onRematch={safeRematch}
+            onReturnLobby={safeReturnLobby}
+            onSubscribeRealtimeTick={onSubscribeRealtimeTick}
+          />
+        ) : table.gameType === 'airhockey' ? (
+          <AirHockeyGame
+            session={table}
+            players={players}
+            localPlayerId={localPlayer.id}
+            isSpectator={isSpectator}
+            onAction={safeAction}
+            onRematch={safeRematch}
+            onReturnLobby={safeReturnLobby}
+            onSubscribeRealtimeTick={onSubscribeRealtimeTick}
+          />
+        ) : table.gameType === 'blokus' ? (
+          <BlokusBoard
+            state={table.state as BlokusState}
+            mySeat={effectiveSeat}
+            practiceMode={effectivePractice}
+            seatNames={seatNames}
+            isSpectator={isSpectator}
+            onAction={safeAction}
+            onRematch={safeRematch}
+            onReturnLobby={safeReturnLobby}
           />
         ) : table.gameType === 'roulette' ? (
           <RouletteBoard

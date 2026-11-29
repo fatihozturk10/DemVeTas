@@ -18,11 +18,14 @@ import {
   VIP_BAR_RECT,
   WORLD_HEIGHT,
   WORLD_WIDTH,
+  getTitleLabel,
+  type AvatarConfig,
   type CafeCatState,
   type CafePlayer,
   type CafeTableDef,
   type CatPetEvent,
   type DancerTipEvent,
+  type PlayerCosmetics,
   type SlotMachineDef,
   type TableSession,
 } from '../shared/types';
@@ -1568,6 +1571,274 @@ function drawTableMiniature(
       ctx.lineWidth = 0.8;
       ctx.stroke();
     }
+  } else if (gameType === 'langirt') {
+    const fw = width - 22;
+    const fh = height - 22;
+    const fx = x - fw / 2;
+    const fy = y - fh / 2;
+
+    // Mahogany inner frame
+    ctx.fillStyle = '#3b1c0e';
+    drawRoundedRect(ctx, fx - 3, fy - 3, fw + 6, fh + 6, 6);
+    ctx.fill();
+
+    // Lush emerald green foosball pitch with subtle mowed stripes
+    ctx.fillStyle = '#15803d';
+    drawRoundedRect(ctx, fx, fy, fw, fh, 4);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.05)';
+    const stripeCount = 6;
+    const stripeW = fw / stripeCount;
+    for (let i = 0; i < stripeCount; i += 2) {
+      ctx.fillRect(fx + i * stripeW, fy, stripeW, fh);
+    }
+
+    // Crisp white pitch markings
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(fx + 3, fy + 3, fw - 6, fh - 6);
+    // Center line & circle
+    ctx.beginPath();
+    ctx.moveTo(x, fy + 3);
+    ctx.lineTo(x, fy + fh - 3);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, 11, 0, Math.PI * 2);
+    ctx.stroke();
+    // Penalty boxes
+    ctx.strokeRect(fx + 3, y - 18, 16, 36);
+    ctx.strokeRect(fx + fw - 19, y - 18, 16, 36);
+
+    // Recessed left & right goals
+    ctx.fillStyle = '#111827';
+    ctx.fillRect(fx - 4, y - 12, 6, 24);
+    ctx.fillRect(fx + fw - 2, y - 12, 6, 24);
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 0.8;
+    ctx.strokeRect(fx - 4, y - 12, 6, 24);
+    ctx.strokeRect(fx + fw - 2, y - 12, 6, 24);
+
+    // 8 chrome steel rods + red & blue miniature figurines
+    const rodDefs: Array<{ rx: number; color: string; count: number }> = [
+      { rx: 0.08, color: '#dc2626', count: 1 },
+      { rx: 0.2, color: '#dc2626', count: 2 },
+      { rx: 0.32, color: '#2563eb', count: 3 },
+      { rx: 0.44, color: '#dc2626', count: 3 },
+      { rx: 0.56, color: '#2563eb', count: 3 },
+      { rx: 0.68, color: '#dc2626', count: 3 },
+      { rx: 0.8, color: '#2563eb', count: 2 },
+      { rx: 0.92, color: '#2563eb', count: 1 },
+    ];
+    for (let r = 0; r < rodDefs.length; r++) {
+      const rd = rodDefs[r];
+      const rx = fx + rd.rx * fw;
+      const slide = Math.sin(time * 2.2 + r * 0.9) * 3.5;
+
+      // Chrome steel rod extending slightly outside cabinet with black rubber grip
+      ctx.strokeStyle = '#d4d4d8';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(rx, fy - 7);
+      ctx.lineTo(rx, fy + fh + 7);
+      ctx.stroke();
+
+      // Rubber handles alternating top/bottom by team
+      ctx.fillStyle = '#18181b';
+      if (rd.color === '#dc2626') {
+        ctx.fillRect(rx - 2, fy + fh + 4, 4, 7);
+      } else {
+        ctx.fillRect(rx - 2, fy - 11, 4, 7);
+      }
+
+      // Miniature players on rod
+      const span = fh - 22;
+      for (let i = 0; i < rd.count; i++) {
+        const fyPos =
+          rd.count === 1
+            ? y + slide
+            : fy + 11 + (i / (rd.count - 1)) * span + slide * 0.5;
+        ctx.fillStyle = rd.color;
+        ctx.beginPath();
+        ctx.arc(rx, fyPos, 3.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+    }
+
+    // Miniature white foosball rolling gently across center
+    const bx = x + Math.cos(time * 1.9) * 18;
+    const by = y + Math.sin(time * 2.7) * 11;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(bx, by, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#18181b';
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+  } else if (gameType === 'airhockey') {
+    const fw = width - 20;
+    const fh = height - 20;
+    const fx = x - fw / 2;
+    const fy = y - fh / 2;
+
+    // Dark brushed-steel inner arcade rim
+    ctx.fillStyle = '#18181b';
+    drawRoundedRect(ctx, fx - 3, fy - 3, fw + 6, fh + 6, 10);
+    ctx.fill();
+
+    // Bright icy air-cushion rink deck
+    ctx.fillStyle = '#e6f2fa';
+    drawRoundedRect(ctx, fx, fy, fw, fh, 8);
+    ctx.fill();
+
+    // Crimson center line & face-off circle + blue attack lines
+    ctx.strokeStyle = 'rgba(37, 99, 235, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(fx + fw * 0.3, fy + 2);
+    ctx.lineTo(fx + fw * 0.3, fy + fh - 2);
+    ctx.moveTo(fx + fw * 0.7, fy + 2);
+    ctx.lineTo(fx + fw * 0.7, fy + fh - 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(220, 38, 38, 0.65)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x, fy + 2);
+    ctx.lineTo(x, fy + fh - 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x, y, 11, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Glowing recessed left (red) & right (sky) goal slots
+    ctx.fillStyle = '#090d16';
+    ctx.fillRect(fx - 3, y - 13, 5, 26);
+    ctx.fillRect(fx + fw - 2, y - 13, 5, 26);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(fx - 3, y - 13, 5, 26);
+    ctx.strokeStyle = '#38bdf8';
+    ctx.strokeRect(fx + fw - 2, y - 13, 5, 26);
+
+    // Animated miniature Red & Blue mallets gliding
+    const redMx = fx + 24 + Math.sin(time * 2.1) * 5;
+    const redMy = y + Math.cos(time * 2.6) * 14;
+    const blueMx = fx + fw - 24 - Math.cos(time * 1.9) * 5;
+    const blueMy = y + Math.sin(time * 2.4) * 14;
+
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(redMx, redMy, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#0284c7';
+    ctx.beginPath();
+    ctx.arc(blueMx, blueMy, 5.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Zipping amber puck
+    const px = x + Math.sin(time * 3.1) * (fw * 0.28);
+    const py = y + Math.cos(time * 4.3) * (fh * 0.26);
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  } else if (gameType === 'blokus') {
+    // Sleek recessed dark-slate Blokus board with glowing 4-color polyomino clusters
+    const pad = 16;
+    const size = Math.min(width, height) - pad * 2;
+    const bx = x - size / 2;
+    const by = y - size / 2;
+
+    // Beveled cabinet rim
+    ctx.fillStyle = '#0e131b';
+    drawRoundedRect(ctx, bx - 3, by - 3, size + 6, size + 6, 8);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(245, 185, 92, 0.45)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Inner grid surface
+    ctx.fillStyle = '#18212f';
+    drawRoundedRect(ctx, bx, by, size, size, 6);
+    ctx.fill();
+
+    const gridN = 10;
+    const cell = size / gridN;
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    for (let i = 1; i < gridN; i++) {
+      ctx.moveTo(bx + i * cell, by + 1);
+      ctx.lineTo(bx + i * cell, by + size - 1);
+      ctx.moveTo(bx + 1, by + i * cell);
+      ctx.lineTo(bx + size - 1, by + i * cell);
+    }
+    ctx.stroke();
+
+    const clusters: Array<{ fill: string; hi: string; cells: Array<[number, number]> }> = [
+      // Blue (top-left)
+      {
+        fill: '#2563eb',
+        hi: '#60a5fa',
+        cells: [
+          [0, 0], [0, 1], [1, 1], [1, 2],
+          [2, 3], [3, 3], [3, 2],
+        ],
+      },
+      // Yellow (top-right)
+      {
+        fill: '#d97706',
+        hi: '#fbbf24',
+        cells: [
+          [0, 9], [0, 8], [1, 8], [2, 8],
+          [3, 7], [3, 6], [4, 7],
+        ],
+      },
+      // Red (bottom-right)
+      {
+        fill: '#dc2626',
+        hi: '#f87171',
+        cells: [
+          [9, 9], [9, 8], [8, 8], [8, 7],
+          [7, 6], [6, 6], [6, 5],
+        ],
+      },
+      // Green (bottom-left)
+      {
+        fill: '#16a34a',
+        hi: '#4ade80',
+        cells: [
+          [9, 0], [8, 0], [8, 1], [7, 1],
+          [6, 2], [6, 3], [5, 2],
+        ],
+      },
+    ];
+
+    for (const cluster of clusters) {
+      for (const [r, c] of cluster.cells) {
+        const cx = bx + c * cell + 1;
+        const cy = by + r * cell + 1;
+        const cs = cell - 2;
+        ctx.fillStyle = cluster.fill;
+        ctx.fillRect(cx, cy, cs, cs);
+        ctx.fillStyle = cluster.hi;
+        ctx.fillRect(cx, cy, cs, Math.max(1.5, cs * 0.28));
+      }
+    }
   }
 }
 
@@ -1685,6 +1956,12 @@ function drawPlayer(
   ctx.ellipse(px, py + 15, inHalay ? 18 : 17, 10, 0, 0, Math.PI * 2);
   ctx.fill();
 
+  // Cosmetic Aura underneath feet
+  const auraId = p.cosmetics?.aura;
+  if (auraId && auraId !== 'none') {
+    drawCosmeticAura(ctx, px, py + 13, auraId, time);
+  }
+
   // Festive crimson-gold ring under Halaybaşı or brass selection ring under local player
   if (inHalay && halayIndex === 0) {
     ctx.strokeStyle = 'rgba(244, 63, 94, 0.78)';
@@ -1761,20 +2038,8 @@ function drawPlayer(
     ctx.restore();
   }
 
-  // Torso / Jacket
-  ctx.fillStyle = p.avatar.jacketColor;
-  ctx.beginPath();
-  ctx.ellipse(0, 4, 16, 12, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(20, 12, 8, 0.55)';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  // Subtle jacket lapel / collar detail
-  ctx.fillStyle = 'rgba(255, 248, 238, 0.84)';
-  ctx.beginPath();
-  ctx.arc(dirX * 2.8, 2 + dirY * 1.8, 5, 0, Math.PI * 2);
-  ctx.fill();
+  // Torso / Jacket (or Shop Cosmetic Outfit)
+  drawAvatarTorso(ctx, p.avatar.jacketColor, p.cosmetics?.outfit, dirX, dirY);
 
   // Cozy knitted scarf around collar
   if (p.avatar.accessory === 'scarf') {
@@ -1940,8 +2205,11 @@ function drawPlayer(
     ctx.fill();
   }
 
-  // Accessories
-  if (p.avatar.accessory === 'glasses' && dirY > -0.85) {
+  // Eyewear: Shop eyewear overrides base glasses/sunglasses
+  const shopEye = p.cosmetics?.eyewear;
+  if (shopEye && shopEye !== 'none' && dirY > -0.85) {
+    drawCosmeticEyewear(ctx, shopEye, eyeOffsetX, eyeOffsetY, time);
+  } else if (p.avatar.accessory === 'glasses' && dirY > -0.85) {
     ctx.strokeStyle = '#292524';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -1968,6 +2236,12 @@ function drawPlayer(
     ctx.moveTo(-0.9 + eyeOffsetX, -7.5 + eyeOffsetY);
     ctx.lineTo(0.9 + eyeOffsetX, -7.5 + eyeOffsetY);
     ctx.stroke();
+  }
+
+  // Headwear: Shop hat overrides base beanie/cap
+  const shopHat = p.cosmetics?.hat;
+  if (shopHat && shopHat !== 'none') {
+    drawCosmeticHat(ctx, shopHat, dirX, time);
   } else if (p.avatar.accessory === 'beanie') {
     ctx.fillStyle = '#991b1b';
     ctx.beginPath();
@@ -2009,6 +2283,16 @@ function drawPlayer(
   ctx.fillText(p.name, px + 1, nameY + 1);
   ctx.fillStyle = isLocal ? '#fde68a' : '#f5ece1';
   ctx.fillText(p.name, px, nameY);
+
+  // Equipped Unvan (Title) right beneath nameplate
+  const titleLabel = getTitleLabel(p.cosmetics?.title);
+  if (titleLabel) {
+    ctx.font = '700 10px "Plus Jakarta Sans", sans-serif';
+    ctx.fillStyle = 'rgba(10, 6, 4, 0.88)';
+    ctx.fillText(`★ ${titleLabel}`, px + 1, nameY + 13);
+    ctx.fillStyle = p.cosmetics?.title === 'title_legend' ? '#fbbf24' : '#f5c77e';
+    ctx.fillText(`★ ${titleLabel}`, px, nameY + 12);
+  }
 
   // Floating chat bubble (visible for 5.5 seconds)
   if (p.chatText && nowMs - p.chatAt < 5500) {
@@ -4004,3 +4288,507 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.fillRect(0, 0, viewWidth, viewHeight);
   }
 }
+
+function drawCosmeticAura(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  auraId: string,
+  time: number
+) {
+  ctx.save();
+  const pulse = 0.78 + Math.sin(time * 3.8) * 0.22;
+
+  if (auraId === 'aura_emerald') {
+    const grad = ctx.createRadialGradient(x, y, 4, x, y, 30);
+    grad.addColorStop(0, `rgba(16, 185, 129, ${(0.38 * pulse).toFixed(3)})`);
+    grad.addColorStop(0.65, `rgba(5, 150, 105, ${(0.18 * pulse).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(16, 185, 129, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 30, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(52, 211, 153, ${(0.65 * pulse).toFixed(3)})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 24, 14, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (auraId === 'aura_gold') {
+    const grad = ctx.createRadialGradient(x, y, 4, x, y, 32);
+    grad.addColorStop(0, `rgba(251, 191, 36, ${(0.4 * pulse).toFixed(3)})`);
+    grad.addColorStop(0.7, `rgba(217, 119, 6, ${(0.16 * pulse).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 32, 19, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (let i = 0; i < 4; i++) {
+      const a = time * 1.9 + (i * Math.PI) / 2;
+      const sx = x + Math.cos(a) * 24;
+      const sy = y + Math.sin(a) * 14 - 4;
+      drawSparkleStar(ctx, sx, sy, 4.4, '#fde68a', 0.85);
+    }
+  } else if (auraId === 'aura_ember') {
+    const grad = ctx.createRadialGradient(x, y, 4, x, y, 31);
+    grad.addColorStop(0, `rgba(239, 68, 68, ${(0.42 * pulse).toFixed(3)})`);
+    grad.addColorStop(0.6, `rgba(249, 115, 22, ${(0.22 * pulse).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(239, 68, 68, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 31, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    for (let i = 0; i < 5; i++) {
+      const cycle = (time * 1.3 + i * 0.23) % 1;
+      const ang = i * 1.35 + time * 1.4;
+      const ex = x + Math.cos(ang) * (16 + cycle * 6);
+      const ey = y + Math.sin(ang) * 10 - cycle * 26;
+      ctx.fillStyle = i % 2 === 0 ? `rgba(251, 146, 60, ${1 - cycle})` : `rgba(254, 215, 170, ${1 - cycle})`;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 2.4 * (1 - cycle * 0.4), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (auraId === 'aura_royal') {
+    const grad = ctx.createRadialGradient(x, y, 4, x, y, 36);
+    grad.addColorStop(0, `rgba(253, 224, 71, ${(0.46 * pulse).toFixed(3)})`);
+    grad.addColorStop(0.65, `rgba(217, 119, 6, ${(0.22 * pulse).toFixed(3)})`);
+    grad.addColorStop(1, 'rgba(251, 191, 36, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 36, 21, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(253, 224, 71, 0.86)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 26, 15, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+    ctx.setLineDash([5, 5]);
+    ctx.lineDashOffset = -time * 20;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.ellipse(x, y, 32, 18.5, 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    for (let i = 0; i < 6; i++) {
+      const a = time * 2.2 + (i * Math.PI) / 3;
+      drawSparkleStar(ctx, x + Math.cos(a) * 28, y + Math.sin(a) * 16 - 5, 4.8, '#fef08a', 0.92);
+    }
+  }
+  ctx.restore();
+}
+
+function drawAvatarTorso(
+  ctx: CanvasRenderingContext2D,
+  baseJacketColor: string,
+  outfitId: string | undefined,
+  dirX: number,
+  dirY: number
+) {
+  let fill = baseJacketColor;
+  if (outfitId === 'outfit_gs') fill = '#dc2626';
+  else if (outfitId === 'outfit_fb') fill = '#1e3a8a';
+  else if (outfitId === 'outfit_bjk') fill = '#18181b';
+  else if (outfitId === 'outfit_ts') fill = '#7f1d1d';
+  else if (outfitId === 'outfit_jersey_red') fill = '#dc2626';
+  else if (outfitId === 'outfit_jersey_blue') fill = '#1d4ed8';
+  else if (outfitId === 'outfit_emerald') fill = '#047857';
+  else if (outfitId === 'outfit_tuxedo') fill = '#18181b';
+  else if (outfitId === 'outfit_velvet') fill = '#7f1d1d';
+
+  ctx.save();
+  ctx.fillStyle = fill;
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 16, 12, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Clip outfit patterns cleanly inside torso ellipse
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 15.5, 11.5, 0, 0, Math.PI * 2);
+  ctx.clip();
+
+  if (outfitId === 'outfit_gs') {
+    // Classic Galatasaray parçalı (half yellow, half crimson)
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-16, -8, 16, 24);
+    ctx.fillStyle = '#b91c1c';
+    ctx.fillRect(0, -8, 16, 24);
+    // Subtle collar V trim
+    ctx.strokeStyle = '#fef08a';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-4, -5);
+    ctx.lineTo(0, 1);
+    ctx.lineTo(4, -5);
+    ctx.stroke();
+  } else if (outfitId === 'outfit_fb') {
+    // Classic Fenerbahçe sarı-lacivert çubuklu
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(-11.5, -8, 4.6, 24);
+    ctx.fillRect(-2.3, -8, 4.6, 24);
+    ctx.fillRect(6.9, -8, 4.6, 24);
+  } else if (outfitId === 'outfit_bjk') {
+    // Classic Beşiktaş siyah-beyaz çubuklu + crimson crest dot
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(-11.5, -8, 4.6, 24);
+    ctx.fillRect(-2.3, -8, 4.6, 24);
+    ctx.fillRect(6.9, -8, 4.6, 24);
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.arc(4.5, 2.5, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (outfitId === 'outfit_ts') {
+    // Classic Trabzonspor bordo-mavi çubuklu
+    ctx.fillStyle = '#38bdf8';
+    ctx.fillRect(-11.5, -8, 4.6, 24);
+    ctx.fillRect(-2.3, -8, 4.6, 24);
+    ctx.fillRect(6.9, -8, 4.6, 24);
+  } else if (outfitId === 'outfit_jersey_red') {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
+    ctx.fillRect(-10, -8, 4.2, 24);
+    ctx.fillRect(-1.5, -8, 3.6, 24);
+    ctx.fillRect(6.5, -8, 4.2, 24);
+  } else if (outfitId === 'outfit_jersey_blue') {
+    ctx.fillStyle = 'rgba(251, 191, 36, 0.88)';
+    ctx.fillRect(-10, -8, 4, 24);
+    ctx.fillRect(-1.5, -8, 3.4, 24);
+    ctx.fillRect(6.5, -8, 4, 24);
+  } else if (outfitId === 'outfit_emerald') {
+    // Double-breasted brass buttons
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath();
+    ctx.arc(-4 + dirX * 2, 5 + dirY, 1.4, 0, Math.PI * 2);
+    ctx.arc(4 + dirX * 2, 5 + dirY, 1.4, 0, Math.PI * 2);
+    ctx.arc(-4 + dirX * 2, 10 + dirY, 1.4, 0, Math.PI * 2);
+    ctx.arc(4 + dirX * 2, 10 + dirY, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (outfitId === 'outfit_tuxedo') {
+    // Crisp white tuxedo shirt V & crimson bow-tie
+    ctx.fillStyle = '#f8fafc';
+    ctx.beginPath();
+    ctx.moveTo(dirX * 2.5 - 5, -2 + dirY * 1.5);
+    ctx.lineTo(dirX * 2.5 + 5, -2 + dirY * 1.5);
+    ctx.lineTo(dirX * 2.5, 12 + dirY * 1.5);
+    ctx.closePath();
+    ctx.fill();
+    // Red bowtie
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.moveTo(dirX * 2.5, 4 + dirY * 1.5);
+    ctx.lineTo(dirX * 2.5 - 4.8, 1.8 + dirY * 1.5);
+    ctx.lineTo(dirX * 2.5 - 4.8, 6.2 + dirY * 1.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(dirX * 2.5, 4 + dirY * 1.5);
+    ctx.lineTo(dirX * 2.5 + 4.8, 1.8 + dirY * 1.5);
+    ctx.lineTo(dirX * 2.5 + 4.8, 6.2 + dirY * 1.5);
+    ctx.closePath();
+    ctx.fill();
+  } else if (outfitId === 'outfit_velvet') {
+    // Gold embroidered collar trim
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(dirX * 2 - 7, -3);
+    ctx.lineTo(dirX * 2, 11);
+    ctx.lineTo(dirX * 2 + 7, -3);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Outer jacket outline
+  ctx.strokeStyle = outfitId === 'outfit_velvet' ? '#f59e0b' : 'rgba(20, 12, 8, 0.55)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(0, 4, 16, 12, 0, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Standard collar highlight when wearing default or non-tuxedo outfit
+  if (!outfitId || outfitId === 'default' || outfitId === 'outfit_emerald') {
+    ctx.fillStyle = 'rgba(255, 248, 238, 0.84)';
+    ctx.beginPath();
+    ctx.arc(dirX * 2.8, 2 + dirY * 1.8, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawCosmeticEyewear(
+  ctx: CanvasRenderingContext2D,
+  eyeId: string,
+  eyeOffsetX: number,
+  eyeOffsetY: number,
+  time: number
+) {
+  ctx.save();
+  if (eyeId === 'eye_aviator') {
+    ctx.fillStyle = 'rgba(28, 25, 23, 0.86)';
+    ctx.strokeStyle = '#f59e0b';
+    ctx.lineWidth = 1.25;
+    // Teardrop aviator lenses
+    for (const side of [-1, 1]) {
+      const cx = side * 4.6 + eyeOffsetX;
+      const cy = -6.8 + eyeOffsetY;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 4.1, 3.2, side * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    ctx.moveTo(-1 + eyeOffsetX, -8.5 + eyeOffsetY);
+    ctx.lineTo(1 + eyeOffsetX, -8.5 + eyeOffsetY);
+    ctx.stroke();
+  } else if (eyeId === 'eye_monocle') {
+    const cx = 4.4 + eyeOffsetX;
+    const cy = -7 + eyeOffsetY;
+    ctx.fillStyle = 'rgba(254, 243, 199, 0.34)';
+    ctx.strokeStyle = '#eab308';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Delicate gold chain
+    ctx.strokeStyle = 'rgba(234, 179, 8, 0.82)';
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.moveTo(cx + 3.6, cy + 1.5);
+    ctx.quadraticCurveTo(cx + 5.5, cy + 7.5, cx + 1.2, cy + 11.5);
+    ctx.stroke();
+  } else if (eyeId === 'eye_star') {
+    for (const side of [-1, 1]) {
+      const cx = side * 4.8 + eyeOffsetX;
+      const cy = -7 + eyeOffsetY;
+      ctx.fillStyle = '#fbbf24';
+      ctx.strokeStyle = '#78350f';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const a = (i * Math.PI) / 5 - Math.PI / 2;
+        const r = i % 2 === 0 ? 4.8 : 2.2;
+        const sx = cx + Math.cos(a) * r;
+        const sy = cy + Math.sin(a) * r;
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  } else if (eyeId === 'eye_visor') {
+    const grad = ctx.createLinearGradient(-9 + eyeOffsetX, -10 + eyeOffsetY, 9 + eyeOffsetX, -4 + eyeOffsetY);
+    grad.addColorStop(0, '#f59e0b');
+    grad.addColorStop(0.5, '#fef08a');
+    grad.addColorStop(1, '#d97706');
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1.1;
+    drawRoundedRect(ctx, -9.2 + eyeOffsetX, -9.8 + eyeOffsetY, 18.4, 5.2, 2.4);
+    ctx.fill();
+    ctx.stroke();
+    // Animated gleam sweep
+    const gleamX = -7 + ((time * 18) % 14);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+    ctx.fillRect(gleamX + eyeOffsetX, -9.2 + eyeOffsetY, 2.4, 4);
+  }
+  ctx.restore();
+}
+
+function drawCosmeticHat(
+  ctx: CanvasRenderingContext2D,
+  hatId: string,
+  dirX: number,
+  time: number
+) {
+  ctx.save();
+  if (hatId === 'hat_fez') {
+    // Classic Ottoman crimson fez + swinging gold tassel
+    ctx.fillStyle = '#b91c1c';
+    ctx.strokeStyle = '#7f1d1d';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-10, -15);
+    ctx.lineTo(-7.5, -26);
+    ctx.lineTo(7.5, -26);
+    ctx.lineTo(10, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Top oval & tassel
+    ctx.fillStyle = '#dc2626';
+    ctx.beginPath();
+    ctx.ellipse(0, -26, 7.5, 2.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const sway = Math.sin(time * 3.5) * 1.4;
+    ctx.strokeStyle = '#fbbf24';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -26);
+    ctx.quadraticCurveTo(9, -25, 11 + sway, -17);
+    ctx.stroke();
+    ctx.fillStyle = '#f59e0b';
+    ctx.beginPath();
+    ctx.arc(11 + sway, -16.5, 2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (hatId === 'hat_beret') {
+    ctx.fillStyle = '#9f1239';
+    ctx.strokeStyle = '#4c0519';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(-2, -18.5, 14, 6.2, -0.18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Little beret stem
+    ctx.strokeStyle = '#4c0519';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(-2, -24.2);
+    ctx.lineTo(-3.5, -27.2);
+    ctx.stroke();
+  } else if (hatId === 'hat_fedora') {
+    // Brim
+    ctx.fillStyle = '#451a03';
+    ctx.beginPath();
+    ctx.ellipse(dirX * 1.5, -16, 16.5, 4.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Crown
+    ctx.fillStyle = '#78350f';
+    drawRoundedRect(ctx, -10.5, -26, 21, 10.5, 4);
+    ctx.fill();
+    // Amber ribbon
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillRect(-10.5, -18.8, 21, 2.8);
+  } else if (hatId === 'hat_cowboy') {
+    // Wide curved suede brim
+    ctx.fillStyle = '#92400e';
+    ctx.strokeStyle = '#451a03';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(0, -15.5, 19, 5.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Pinched crown
+    ctx.fillStyle = '#b45309';
+    ctx.beginPath();
+    ctx.moveTo(-10, -16);
+    ctx.quadraticCurveTo(-8, -28, -3, -25.5);
+    ctx.quadraticCurveTo(0, -24, 3, -25.5);
+    ctx.quadraticCurveTo(8, -28, 10, -16);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fbbf24';
+    ctx.fillRect(-9.8, -18, 19.6, 2.2);
+  } else if (hatId === 'hat_tophat') {
+    // Tall VIP satin silk top hat
+    ctx.fillStyle = '#18181b';
+    ctx.strokeStyle = '#3f3f46';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.ellipse(0, -16, 16, 4.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    drawRoundedRect(ctx, -10, -33, 20, 17, 2.5);
+    ctx.fill();
+    ctx.stroke();
+    // Crimson ribbon
+    ctx.fillStyle = '#dc2626';
+    ctx.fillRect(-10, -19.5, 20, 3.2);
+    // Subtle satin highlight
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.fillRect(-6.5, -31.5, 3, 11.5);
+  } else if (hatId === 'hat_crown') {
+    // Solid gold champion crown with ruby gem
+    const grad = ctx.createLinearGradient(-11, -28, 11, -15);
+    grad.addColorStop(0, '#fef08a');
+    grad.addColorStop(0.5, '#f59e0b');
+    grad.addColorStop(1, '#b45309');
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = '#78350f';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(-11, -15.5);
+    ctx.lineTo(-12.5, -26.5);
+    ctx.lineTo(-5.5, -21);
+    ctx.lineTo(0, -29);
+    ctx.lineTo(5.5, -21);
+    ctx.lineTo(12.5, -26.5);
+    ctx.lineTo(11, -15.5);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Ruby & emerald jewels
+    ctx.fillStyle = '#ef4444';
+    ctx.beginPath();
+    ctx.arc(0, -19.2, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#10b981';
+    ctx.beginPath();
+    ctx.arc(-6.2, -18.5, 1.5, 0, Math.PI * 2);
+    ctx.arc(6.2, -18.5, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+    // Subtle sparkle on crown tip
+    drawSparkleStar(ctx, 0, -29.5, 3.8 + Math.sin(time * 5) * 0.8, '#fef9c3', 0.9);
+  }
+  ctx.restore();
+}
+
+export function drawAvatarPreview(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number,
+  avatar: AvatarConfig,
+  cosmetics: PlayerCosmetics | undefined,
+  name: string,
+  time: number
+) {
+  ctx.clearRect(0, 0, width, height);
+
+  // Warm illuminated wooden pedestal backdrop
+  const bg = ctx.createRadialGradient(width / 2, height * 0.45, 10, width / 2, height * 0.5, width * 0.65);
+  bg.addColorStop(0, '#3a2417');
+  bg.addColorStop(1, '#180f0a');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  // Subtle floor ring
+  ctx.fillStyle = 'rgba(245, 185, 92, 0.08)';
+  ctx.beginPath();
+  ctx.ellipse(width / 2, height * 0.68, width * 0.34, height * 0.11, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const previewPlayer: RenderPlayer = {
+    id: 'preview',
+    name,
+    x: 0,
+    y: 0,
+    facing: Math.PI / 2,
+    moving: false,
+    avatar,
+    cosmetics,
+    drink: 'none',
+    seatedTableId: null,
+    seatIndex: null,
+    chatText: null,
+    chatAt: 0,
+    renderX: 0,
+    renderY: 0,
+    renderFacing: Math.PI / 2 + Math.sin(time * 1.1) * 0.35,
+    walkCycle: 0,
+  };
+
+  ctx.save();
+  ctx.translate(width / 2, height * 0.52);
+  const scale = Math.min(width, height) / 96;
+  ctx.scale(scale, scale);
+  drawPlayer(ctx, previewPlayer, true, Date.now(), time, -1, false);
+  ctx.restore();
+}
+

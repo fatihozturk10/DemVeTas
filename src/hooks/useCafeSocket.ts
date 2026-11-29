@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  AirHockeyOptions,
   AvatarConfig,
   BattleshipOptions,
+  BlokusOptions,
   BoardGameType,
   CafeCatState,
   CafeEmoteId,
@@ -18,13 +20,16 @@ import type {
   ExquisiteCorpseOptions,
   FakeArtistOptions,
   FarkleOptions,
+  LangirtOptions,
   Okey101Options,
   PictionaryOptions,
   PistiOptions,
   ReversiOptions,
   RoomMusicState,
+  SavedEconomyPayload,
   ScribbleArtOptions,
   ServerMessage,
+  ShopCategory,
   SlotLeaderboardEntry,
   SlotSpinResult,
   TableSession,
@@ -33,6 +38,34 @@ import type {
 import { isAlcoholicDrink } from '../shared/types';
 import type { EmoteEvent } from '../components/EmotePicker';
 import { sound } from '../game/sound';
+
+const ECONOMY_STORAGE_KEY = 'demtas_cafe_economy_v1';
+
+function loadSavedEconomy(): SavedEconomyPayload | undefined {
+  try {
+    const raw = window.localStorage.getItem(ECONOMY_STORAGE_KEY);
+    if (!raw) return undefined;
+    const parsed = JSON.parse(raw) as SavedEconomyPayload;
+    if (!parsed || typeof parsed !== 'object') return undefined;
+    return parsed;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveEconomyToStorage(player: CafePlayer | undefined): void {
+  if (!player) return;
+  try {
+    const payload: SavedEconomyPayload = {
+      chips: typeof player.chips === 'number' ? player.chips : undefined,
+      ownedItems: Array.isArray(player.ownedItems) ? player.ownedItems : [],
+      cosmetics: player.cosmetics,
+    };
+    window.localStorage.setItem(ECONOMY_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota / private mode issues
+  }
+}
 
 const DEFAULT_ROOM_MUSIC: RoomMusicState = {
   playing: false,
@@ -63,6 +96,18 @@ export interface CafeSessionState {
   toast: string | null;
 }
 
+export type RealtimeTickListener = (tableId: string, state: unknown) => void;
+
+function getRealtimeStateSignature(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') return '';
+  const st = raw as {
+    phase?: unknown;
+    winner?: unknown;
+    score?: { red?: unknown; blue?: unknown };
+  };
+  return `${String(st.phase ?? '')}|${String(st.score?.red ?? '')}|${String(st.score?.blue ?? '')}|${String(st.winner ?? '')}`;
+}
+
 export function useCafeSocket() {
   const wsRef = useRef<WebSocket | null>(null);
   const reconnectTimerRef = useRef<number | null>(null);
@@ -72,6 +117,8 @@ export function useCafeSocket() {
   const pendingJoinRef = useRef<ClientMessage | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const unmountedRef = useRef<boolean>(false);
+  const realtimeListenersRef = useRef<Set<RealtimeTickListener>>(new Set());
+  const lastTickMetaRef = useRef<Record<string, string>>({});
 
   const [state, setState] = useState<CafeSessionState>({
     connected: false,
@@ -190,8 +237,10 @@ export function useCafeSocket() {
             avatar: pendingJoinRef.current.avatar,
             reconnectPlayerId: msg.playerId,
             sessionToken: msg.sessionToken,
+            savedEconomy: loadSavedEconomy(),
           };
         }
+        saveEconomyToStorage(playersMap[msg.playerId]);
         if (!msg.reconnected) {
           sound.playTurnChime();
         }
@@ -306,14 +355,18 @@ export function useCafeSocket() {
         setState((prev) => {
           const existing = prev.players[msg.playerId];
           if (!existing) return prev;
+          const updated = {
+            ...existing,
+            chips: msg.chips,
+          };
+          if (msg.playerId === prev.playerId) {
+            saveEconomyToStorage(updated);
+          }
           return {
             ...prev,
             players: {
               ...prev.players,
-              [msg.playerId]: {
-                ...existing,
-                chips: msg.chips,
-              },
+              [msg.playerId]: updated,
             },
           };
         });
@@ -353,14 +406,29 @@ export function useCafeSocket() {
           };
         });
       } else if (msg.type === 'player:updated') {
-        setState((prev) => ({
-          ...prev,
-          players: {
-            ...prev.players,
-            [msg.player.id]: msg.player,
-          },
-        }));
+        setState((prev) => {
+          if (msg.player.id === prev.playerId) {
+            const oldOwnedCount = prev.players[msg.player.id]?.ownedItems?.length ?? 0;
+            const newOwnedCount = msg.player.ownedItems?.length ?? 0;
+            if (newOwnedCount > oldOwnedCount) {
+              sound.playShopBuy();
+            }
+            saveEconomyToStorage(msg.player);
+          }
+          return {
+            ...prev,
+            players: {
+              ...prev.players,
+              [msg.player.id]: msg.player,
+            },
+          };
+        });
       } else if (msg.type === 'table:updated') {
+        if (msg.table.state) {
+          lastTickMetaRef.current[msg.table.tableId] = getRealtimeStateSignature(msg.table.state);
+        } else {
+          delete lastTickMetaRef.current[msg.table.tableId];
+        }
         setState((prev) => ({
           ...prev,
           tables: {
@@ -368,6 +436,30 @@ export function useCafeSocket() {
             [msg.table.tableId]: msg.table,
           },
         }));
+      } else if (msg.type === 'table:tick') {
+        // Fan out immediately to real-time canvas subscribers with 0 React re-render overhead
+        for (const listener of realtimeListenersRef.current) {
+          listener(msg.tableId, msg.state);
+        }
+        // Only trigger a React update when scoreboard/phase/winner structurally changes
+        const sig = getRealtimeStateSignature(msg.state);
+        if (lastTickMetaRef.current[msg.tableId] !== sig) {
+          lastTickMetaRef.current[msg.tableId] = sig;
+          setState((prev) => {
+            const existing = prev.tables[msg.tableId];
+            if (!existing) return prev;
+            return {
+              ...prev,
+              tables: {
+                ...prev.tables,
+                [msg.tableId]: {
+                  ...existing,
+                  state: msg.state,
+                },
+              },
+            };
+          });
+        }
       } else if (msg.type === 'player:emote') {
         setState((prev) => {
           const existing = prev.players[msg.playerId];
@@ -506,7 +598,12 @@ export function useCafeSocket() {
 
   const createRoom = useCallback(
     (name: string, avatar: AvatarConfig) => {
-      const msg: ClientMessage = { type: 'room:create', name, avatar };
+      const msg: ClientMessage = {
+        type: 'room:create',
+        name,
+        avatar,
+        savedEconomy: loadSavedEconomy(),
+      };
       pendingJoinRef.current = msg;
       setState((prev) => ({ ...prev, error: null }));
       if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
@@ -533,6 +630,7 @@ export function useCafeSocket() {
         roomCode: cleaned,
         name,
         avatar,
+        savedEconomy: loadSavedEconomy(),
       };
       pendingJoinRef.current = msg;
       setState((prev) => ({ ...prev, error: null }));
@@ -717,9 +815,20 @@ export function useCafeSocket() {
       diceGame?: DiceGameType;
       farkleOptions?: Partial<FarkleOptions>;
       reversiOptions?: Partial<ReversiOptions>;
+      langirtOptions?: Partial<LangirtOptions>;
+      airHockeyOptions?: Partial<AirHockeyOptions>;
+      blokusOptions?: Partial<BlokusOptions>;
     }) => {
       sound.playWoodTap(440, 0.07);
       send({ type: 'table:update_options', ...payload });
+    },
+    [send]
+  );
+
+  const switchTableSeat = useCallback(
+    (seatIndex: number) => {
+      sound.playSit();
+      send({ type: 'table:switch_seat', seatIndex });
     },
     [send]
   );
@@ -747,8 +856,31 @@ export function useCafeSocket() {
     send({ type: 'casino:refill' });
   }, [send]);
 
+  const buyShopItem = useCallback(
+    (itemId: string) => {
+      send({ type: 'shop:buy', itemId });
+    },
+    [send]
+  );
+
+  const equipShopItem = useCallback(
+    (category: ShopCategory, itemId: string) => {
+      sound.playWoodTap(520, 0.07);
+      send({ type: 'shop:equip', category, itemId });
+    },
+    [send]
+  );
+
+  const subscribeRealtimeTick = useCallback((listener: RealtimeTickListener) => {
+    realtimeListenersRef.current.add(listener);
+    return () => {
+      realtimeListenersRef.current.delete(listener);
+    };
+  }, []);
+
   return {
     state,
+    subscribeRealtimeTick,
     createRoom,
     joinRoom,
     leaveRoom,
@@ -772,10 +904,13 @@ export function useCafeSocket() {
     startPractice,
     sendTableAction,
     updateTableOptions,
+    switchTableSeat,
     sendRematch,
     returnToTableLobby,
     spinSlotMachine,
     refillChips,
+    buyShopItem,
+    equipShopItem,
     showToast,
   };
 }

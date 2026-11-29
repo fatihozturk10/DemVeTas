@@ -34,6 +34,7 @@ function readStoredMusicMuted(): boolean {
 export default function App() {
   const {
     state,
+    subscribeRealtimeTick,
     createRoom,
     joinRoom,
     leaveRoom,
@@ -57,10 +58,13 @@ export default function App() {
     startPractice,
     sendTableAction,
     updateTableOptions,
+    switchTableSeat,
     sendRematch,
     returnToTableLobby,
     spinSlotMachine,
     refillChips,
+    buyShopItem,
+    equipShopItem,
   } = useCafeSocket();
 
   const [musicVolume, setMusicVolumeState] = useState<number>(readStoredVolume);
@@ -165,6 +169,8 @@ export default function App() {
             onSetSecretRoomPassword={setSecretRoomPassword}
             onSpinSlot={spinSlotMachine}
             onRefillChips={refillChips}
+            onBuyShopItem={buyShopItem}
+            onEquipShopItem={equipShopItem}
             onMove={sendMove}
             onSitAtTable={sitAtTable}
             onSpectateTable={spectateTable}
@@ -196,10 +202,12 @@ export default function App() {
               onStartPractice={startPractice}
               onTableAction={sendTableAction}
               onUpdateOptions={updateTableOptions}
+              onSwitchSeat={switchTableSeat}
               onRematch={sendRematch}
               onReturnToLobby={returnToTableLobby}
               onSendChat={sendChat}
               onRefillChips={refillChips}
+              onSubscribeRealtimeTick={subscribeRealtimeTick}
             />
           )}
         </>

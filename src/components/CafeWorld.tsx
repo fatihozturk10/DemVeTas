@@ -16,6 +16,7 @@ import {
   MessageSquare,
   Send,
   ShieldCheck,
+  ShoppingBag,
   Smile,
   Sparkles,
   Unlock,
@@ -61,6 +62,7 @@ import {
   type DancerTipEvent,
   type DrinkType,
   type RoomMusicState,
+  type ShopCategory,
   type SlotLeaderboardEntry,
   type SlotSpinResult,
   type TableSession,
@@ -70,6 +72,7 @@ import { sound } from '../game/sound';
 import { MusicPlayerPopover } from './MusicPlayerPopover';
 import { EmotePicker } from './EmotePicker';
 import { SlotMachineModal } from './SlotMachineModal';
+import { ShopModal } from './ShopModal';
 
 interface CafeWorldProps {
   roomCode: string;
@@ -102,6 +105,8 @@ interface CafeWorldProps {
   onSetSecretRoomPassword: (password: string) => void;
   onSpinSlot: (machineId: string, bet: number) => void;
   onRefillChips: () => void;
+  onBuyShopItem: (itemId: string) => void;
+  onEquipShopItem: (category: ShopCategory, itemId: string) => void;
   onMove: (x: number, y: number, facing: number, moving: boolean) => void;
   onSitAtTable: (tableId: string) => void;
   onSpectateTable: (tableId: string) => void;
@@ -168,6 +173,8 @@ export function CafeWorld({
   onSetSecretRoomPassword,
   onSpinSlot,
   onRefillChips,
+  onBuyShopItem,
+  onEquipShopItem,
   onMove,
   onSitAtTable,
   onSpectateTable,
@@ -340,6 +347,7 @@ export function CafeWorld({
   const [editingRoomPwd, setEditingRoomPwd] = useState(false);
   const [newRoomPwdInput, setNewRoomPwdInput] = useState('');
   const [activeSlotMachineId, setActiveSlotMachineId] = useState<string | null>(null);
+  const [shopOpen, setShopOpen] = useState(false);
   const [joyKnob, setJoyKnob] = useState<{ x: number; y: number; active: boolean }>({
     x: 0,
     y: 0,
@@ -352,6 +360,7 @@ export function CafeWorld({
     setGuardPasswordInput('');
     setEditingRoomPwd(false);
     setActiveSlotMachineId(null);
+    setShopOpen(false);
     setPlayersOpen(false);
     setMusicOpen(false);
     setChatOpen(false);
@@ -361,6 +370,18 @@ export function CafeWorld({
 
   const openSlotMachine = (machineId: string) => {
     setActiveSlotMachineId(machineId);
+    setGuardDialogOpen(false);
+    setShopOpen(false);
+    setPlayersOpen(false);
+    setMusicOpen(false);
+    setChatOpen(false);
+    setEmoteOpen(false);
+    heldKeysRef.current.clear();
+  };
+
+  const openShopModal = () => {
+    setShopOpen(true);
+    setActiveSlotMachineId(null);
     setGuardDialogOpen(false);
     setPlayersOpen(false);
     setMusicOpen(false);
@@ -412,6 +433,20 @@ export function CafeWorld({
       if (tag === 'INPUT' || tag === 'TEXTAREA') return;
 
       const key = e.key.toLowerCase();
+      if (key === 'escape') {
+        if (shopOpen) {
+          setShopOpen(false);
+        } else if (activeSlotMachineId) {
+          setActiveSlotMachineId(null);
+        } else if (guardDialogOpen) {
+          setGuardDialogOpen(false);
+        } else if (halayIdsRef.current.includes(localPlayerId)) {
+          onLeaveHalayRef.current();
+        }
+        return;
+      }
+      if (shopOpen) return;
+
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) {
         heldKeysRef.current.add(key);
         walkGoalRef.current = null;
@@ -420,14 +455,6 @@ export function CafeWorld({
         if (!me || me.seatedTableId || me.spectatingTableId) return;
         e.preventDefault();
         onToggleHalayRef.current();
-      } else if (key === 'escape') {
-        if (activeSlotMachineId) {
-          setActiveSlotMachineId(null);
-        } else if (guardDialogOpen) {
-          setGuardDialogOpen(false);
-        } else if (halayIdsRef.current.includes(localPlayerId)) {
-          onLeaveHalayRef.current();
-        }
       } else if (key === 'e' || key === ' ') {
         if (activeSlotMachineId) return;
         const me = playersRef.current[localPlayerId];
@@ -483,7 +510,7 @@ export function CafeWorld({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
     };
-  }, [localPlayerId, onOrderDrink, guardDialogOpen, activeSlotMachineId]);
+  }, [localPlayerId, onOrderDrink, guardDialogOpen, activeSlotMachineId, shopOpen]);
 
   // Isolated 60fps Game Loop
   useEffect(() => {
@@ -1538,8 +1565,22 @@ export function CafeWorld({
             )}
           </div>
 
-          {/* Jukebox, Sound Toggle & Leave Room */}
+          {/* Boutique Shop, Jukebox, Sound Toggle & Leave Room */}
           <div className="pointer-events-auto relative flex items-center gap-2">
+            <button
+              type="button"
+              onClick={openShopModal}
+              aria-label="Kafe Butiği ve Gardırop"
+              className="flex items-center gap-2 h-10 px-3 rounded-xl bg-gradient-to-r from-[#2c1a0f]/95 to-[#3d2312]/95 hover:from-[#3a2213] hover:to-[#4d2c17] border border-amber-400/45 text-xs font-bold text-amber-100 shadow-lg transition-colors whitespace-nowrap"
+            >
+              <span className="inline-flex items-center gap-1 font-mono-num text-amber-300">
+                <Coins className="w-3.5 h-3.5 text-amber-400" />
+                {(localPlayer?.chips ?? STARTING_CHIPS).toLocaleString('tr-TR')}
+              </span>
+              <span className="h-3.5 w-px bg-amber-300/25" />
+              <ShoppingBag className="w-3.5 h-3.5 text-amber-300" />
+              <span className="hidden sm:inline">Butik</span>
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -2081,6 +2122,16 @@ export function CafeWorld({
           />
         );
       })()}
+
+      {/* Kafe Butiği & Gardırop (In-Game Mini Economy & Cosmetics Shop) */}
+      <ShopModal
+        open={shopOpen && !isSeated}
+        player={localPlayer ?? null}
+        onClose={() => setShopOpen(false)}
+        onBuyItem={onBuyShopItem}
+        onEquipItem={onEquipShopItem}
+        onRefillChips={onRefillChips}
+      />
     </div>
   );
 }

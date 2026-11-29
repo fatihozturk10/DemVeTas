@@ -1,3 +1,21 @@
+import type { PlayerCosmetics, ShopCategory } from './shop';
+import type { LangirtOptions } from './langirt';
+import type { AirHockeyOptions } from './airHockey';
+import type { BlokusOptions } from './blokus';
+export { DEFAULT_LANGIRT_OPTIONS, type LangirtOptions } from './langirt';
+export { DEFAULT_AIR_HOCKEY_OPTIONS, type AirHockeyOptions } from './airHockey';
+export { DEFAULT_BLOKUS_OPTIONS, type BlokusOptions } from './blokus';
+export {
+  DEFAULT_COSMETICS,
+  SHOP_CATEGORY_LABELS,
+  SHOP_ITEMS,
+  getShopItem,
+  getTitleLabel,
+  type PlayerCosmetics,
+  type ShopCategory,
+  type ShopItemDef,
+} from './shop';
+
 export type GameType =
   | 'chess'
   | 'tavla'
@@ -9,6 +27,9 @@ export type GameType =
   | 'dice'
   | 'koridor'
   | 'emlak'
+  | 'langirt'
+  | 'airhockey'
+  | 'blokus'
   | 'roulette'
   | 'blackjack';
 
@@ -340,6 +361,8 @@ export interface CafePlayer {
   facing: number; // radians
   moving: boolean;
   avatar: AvatarConfig;
+  cosmetics?: PlayerCosmetics;
+  ownedItems?: string[];
   drink: DrinkType;
   chips?: number;
   drunkLevel?: number; // 0..3
@@ -405,6 +428,9 @@ export interface TableSession {
   diceGame?: DiceGameType;
   farkleOptions?: FarkleOptions;
   reversiOptions?: ReversiOptions;
+  langirtOptions?: LangirtOptions;
+  airHockeyOptions?: AirHockeyOptions;
+  blokusOptions?: BlokusOptions;
   state: unknown | null;
 }
 
@@ -627,6 +653,25 @@ export const CAFE_TABLES: CafeTableDef[] = [
       { index: 3, dx: -94, dy: 0, facing: 0, label: 'Batı' },
     ],
   },
+  // Blokus Corner: 2-4 Player Polyomino Strategy Table
+  {
+    id: 'table-blokus-1',
+    name: 'Blokus Masası',
+    subtitle: '2–4 Kişilik · 21 Parçalık Renkli Strateji',
+    gameType: 'blokus',
+    x: 495,
+    y: 635,
+    width: 136,
+    height: 136,
+    minPlayers: 2,
+    maxPlayers: 4,
+    seats: [
+      { index: 0, dx: 0, dy: 88, facing: -Math.PI / 2, label: 'Mavi · Güney' },
+      { index: 1, dx: 88, dy: 0, facing: Math.PI, label: 'Sarı · Doğu' },
+      { index: 2, dx: 0, dy: -88, facing: Math.PI / 2, label: 'Kırmızı · Kuzey' },
+      { index: 3, dx: -88, dy: 0, facing: 0, label: 'Yeşil · Batı' },
+    ],
+  },
   // Center Wing: Okey 101, Kart Masası & Anadolu Emlak
   {
     id: 'table-okey-1',
@@ -680,6 +725,40 @@ export const CAFE_TABLES: CafeTableDef[] = [
       { index: 1, dx: 96, dy: 0, facing: Math.PI, label: 'Doğu' },
       { index: 2, dx: 0, dy: -96, facing: Math.PI / 2, label: 'Kuzey' },
       { index: 3, dx: -96, dy: 0, facing: 0, label: 'Batı' },
+    ],
+  },
+  {
+    id: 'table-langirt-1',
+    name: 'Langırt Masası',
+    subtitle: '2–4 Kişilik · 1v1, 2v1 & 2v2 Langırt',
+    gameType: 'langirt',
+    x: 1055,
+    y: 855,
+    width: 176,
+    height: 104,
+    minPlayers: 2,
+    maxPlayers: 4,
+    seats: [
+      { index: 0, dx: -44, dy: 74, facing: -Math.PI / 2, label: 'Kırmızı · Hücum' },
+      { index: 1, dx: 44, dy: 74, facing: -Math.PI / 2, label: 'Mavi · Hücum' },
+      { index: 2, dx: -44, dy: -74, facing: Math.PI / 2, label: 'Kırmızı · Savunma' },
+      { index: 3, dx: 44, dy: -74, facing: Math.PI / 2, label: 'Mavi · Savunma' },
+    ],
+  },
+  {
+    id: 'table-airhockey-1',
+    name: 'Hava Hokeyi Masası',
+    subtitle: '2 Kişilik · Neon & Hızlı Refleks',
+    gameType: 'airhockey',
+    x: 1055,
+    y: 320,
+    width: 170,
+    height: 96,
+    minPlayers: 2,
+    maxPlayers: 2,
+    seats: [
+      { index: 0, dx: -108, dy: 0, facing: 0, label: 'Kırmızı Kale' },
+      { index: 1, dx: 108, dy: 0, facing: Math.PI, label: 'Mavi Kale' },
     ],
   },
   // Right Wing: Çiz & Bil, Mangala, Reversi & Koridor
@@ -849,6 +928,9 @@ export const GAME_LABELS: Record<GameType, string> = {
   dice: 'Zar Oyunları',
   koridor: 'Koridor',
   emlak: 'Anadolu Emlak',
+  langirt: 'Langırt',
+  airhockey: 'Hava Hokeyi',
+  blokus: 'Blokus',
   roulette: 'Rulet',
   blackjack: 'Blackjack',
 };
@@ -878,12 +960,19 @@ export const QUICK_CHAT_PHRASES = [
   'Hadi bir el daha!',
 ];
 
+export interface SavedEconomyPayload {
+  chips?: number;
+  ownedItems?: string[];
+  cosmetics?: Partial<PlayerCosmetics>;
+}
+
 // Client -> Server WebSocket Messages
 export type ClientMessage =
   | {
       type: 'room:create';
       name: string;
       avatar: AvatarConfig;
+      savedEconomy?: SavedEconomyPayload;
     }
   | {
       type: 'room:join';
@@ -892,6 +981,7 @@ export type ClientMessage =
       avatar: AvatarConfig;
       reconnectPlayerId?: string;
       sessionToken?: string;
+      savedEconomy?: SavedEconomyPayload;
     }
   | {
       type: 'room:leave';
@@ -989,6 +1079,13 @@ export type ClientMessage =
       diceGame?: DiceGameType;
       farkleOptions?: Partial<FarkleOptions>;
       reversiOptions?: Partial<ReversiOptions>;
+      langirtOptions?: Partial<LangirtOptions>;
+      airHockeyOptions?: Partial<AirHockeyOptions>;
+      blokusOptions?: Partial<BlokusOptions>;
+    }
+  | {
+      type: 'table:switch_seat';
+      seatIndex: number;
     }
   | {
       type: 'table:rematch';
@@ -1003,6 +1100,15 @@ export type ClientMessage =
     }
   | {
       type: 'casino:refill';
+    }
+  | {
+      type: 'shop:buy';
+      itemId: string;
+    }
+  | {
+      type: 'shop:equip';
+      category: ShopCategory;
+      itemId: string;
     };
 
 // Server -> Client WebSocket Messages
@@ -1044,6 +1150,11 @@ export type ServerMessage =
   | {
       type: 'table:updated';
       table: TableSession;
+    }
+  | {
+      type: 'table:tick';
+      tableId: string;
+      state: unknown;
     }
   | {
       type: 'room:music';

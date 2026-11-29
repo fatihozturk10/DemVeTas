@@ -10,11 +10,14 @@ import {
   CAFE_TABLES,
   CAFE_TRACKS,
   DANCER_POS,
+  DEFAULT_AIR_HOCKEY_OPTIONS,
   DEFAULT_BATTLESHIP_OPTIONS,
+  DEFAULT_BLOKUS_OPTIONS,
   DEFAULT_DOST_KAZIGI_OPTIONS,
   DEFAULT_EXQUISITE_CORPSE_OPTIONS,
   DEFAULT_FAKE_ARTIST_OPTIONS,
   DEFAULT_FARKLE_OPTIONS,
+  DEFAULT_LANGIRT_OPTIONS,
   DEFAULT_OKEY101_OPTIONS,
   DEFAULT_PICTIONARY_OPTIONS,
   DEFAULT_PISTI_OPTIONS,
@@ -33,8 +36,10 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
   isAlcoholicDrink,
+  type AirHockeyOptions,
   type AvatarConfig,
   type BattleshipOptions,
+  type BlokusOptions,
   type BoardGameType,
   type CafeCatState,
   type CafeEmoteId,
@@ -51,6 +56,7 @@ import {
   type ExquisiteCorpseOptions,
   type FakeArtistOptions,
   type FarkleOptions,
+  type LangirtOptions,
   type Okey101Options,
   type PictionaryOptions,
   type PistiOptions,
@@ -59,12 +65,37 @@ import {
   type RoomSnapshot,
   type ScribbleArtOptions,
   type ServerMessage,
+  type ShopCategory,
   type SlotLeaderboardEntry,
   type SlotSpinResult,
   type SlotSymbolId,
   type TableSession,
   type TelephoneOptions,
 } from './src/shared/types.ts';
+import {
+  DEFAULT_COSMETICS,
+  getShopItem,
+  sanitizeCosmetics,
+  sanitizeOwnedItems,
+} from './src/shared/shop.ts';
+import {
+  applyLangirtInput,
+  createInitialLangirtState,
+  stepLangirtState,
+  type LangirtState,
+} from './src/shared/langirt.ts';
+import {
+  applyAirHockeyInput,
+  createInitialAirHockeyState,
+  stepAirHockeyState,
+  type AirHockeyState,
+} from './src/shared/airHockey.ts';
+import {
+  applyBlokusAction,
+  createInitialBlokusState,
+  findSmartBlokusMove,
+  type BlokusState,
+} from './src/shared/blokus.ts';
 import {
   applyChessMove,
   createInitialChessState,
@@ -293,6 +324,9 @@ function createInitialTables(): Record<string, TableSession> {
       diceGame: def.gameType === 'dice' ? 'farkle' : undefined,
       farkleOptions: def.gameType === 'dice' ? { ...DEFAULT_FARKLE_OPTIONS } : undefined,
       reversiOptions: def.gameType === 'reversi' ? { ...DEFAULT_REVERSI_OPTIONS } : undefined,
+      langirtOptions: def.gameType === 'langirt' ? { ...DEFAULT_LANGIRT_OPTIONS } : undefined,
+      airHockeyOptions: def.gameType === 'airhockey' ? { ...DEFAULT_AIR_HOCKEY_OPTIONS } : undefined,
+      blokusOptions: def.gameType === 'blokus' ? { ...DEFAULT_BLOKUS_OPTIONS } : undefined,
       state: null,
     };
   }
@@ -627,6 +661,62 @@ function broadcastTable(room: ServerRoom, table: TableSession) {
   }
 }
 
+function broadcastTableToParticipants(room: ServerRoom, table: TableSession) {
+  const targetIds = new Set<string>();
+  for (const pid of table.seats) {
+    if (pid) targetIds.add(pid);
+  }
+  for (const sid of table.spectatorIds ?? []) {
+    targetIds.add(sid);
+  }
+  for (const pid of targetIds) {
+    const sock = room.sockets.get(pid);
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sendMsg(sock, {
+        type: 'table:updated',
+        table: projectTableForPlayer(table, pid),
+      });
+    }
+  }
+}
+
+function awardTableCoins(
+  room: ServerRoom,
+  table: TableSession,
+  winnerSeats: number[],
+  winReward = 220,
+  participationReward = 70
+) {
+  const winners = new Set(winnerSeats);
+  const scale = table.practiceMode ? 0.35 : 1;
+  const winAmt = Math.max(25, Math.round(winReward * scale));
+  const partAmt = Math.max(15, Math.round(participationReward * scale));
+
+  for (let seatIdx = 0; seatIdx < table.seats.length; seatIdx++) {
+    const pid = table.seats[seatIdx];
+    if (!pid) continue;
+    const p = room.players.get(pid);
+    if (!p) continue;
+    const isWin = winners.has(seatIdx);
+    const bonus = isWin ? winAmt : partAmt;
+    p.chips = (p.chips ?? STARTING_CHIPS) + bonus;
+    broadcast(room, {
+      type: 'player:chips',
+      playerId: p.id,
+      chips: p.chips,
+    });
+    const sock = room.sockets.get(p.id);
+    if (sock && sock.readyState === WebSocket.OPEN) {
+      sendMsg(sock, {
+        type: 'toast',
+        message: isWin
+          ? `🏆 Galibiyet ödülü: +${bonus} Jeton!`
+          : `🎮 Oyun ödülü: +${bonus} Jeton!`,
+      });
+    }
+  }
+}
+
 function buildSnapshotForPlayer(room: ServerRoom, playerId: string): RoomSnapshot {
   const projectedTables: Record<string, TableSession> = {};
   for (const [tid, t] of Object.entries(room.tables)) {
@@ -773,6 +863,71 @@ function removeFromHalay(room: ServerRoom, playerId: string, notify = true) {
   }
 }
 
+const blokusBotTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearBlokusBotTimer(roomCode: string, tableId: string) {
+  const key = `${roomCode}:${tableId}`;
+  const existing = blokusBotTimers.get(key);
+  if (existing) {
+    clearTimeout(existing);
+    blokusBotTimers.delete(key);
+  }
+}
+
+function scheduleBlokusBotMove(room: ServerRoom, table: TableSession) {
+  if (table.gameType !== 'blokus') return;
+  clearBlokusBotTimer(room.code, table.tableId);
+  if (table.status !== 'playing' || !table.state) return;
+
+  const state = table.state as BlokusState;
+  if (state.phase !== 'playing') return;
+  const activeSlot = state.players[state.currentTurnIdx];
+  if (!activeSlot || !activeSlot.isBot) return;
+
+  const key = `${room.code}:${table.tableId}`;
+  const timer = setTimeout(() => {
+    blokusBotTimers.delete(key);
+    if (!rooms.has(room.code)) return;
+    if (table.status !== 'playing' || table.gameType !== 'blokus' || !table.state) return;
+    const liveState = table.state as BlokusState;
+    if (liveState.phase !== 'playing') return;
+    const slot = liveState.players[liveState.currentTurnIdx];
+    if (!slot || !slot.isBot) return;
+
+    const move = findSmartBlokusMove(liveState, slot.colorIdx);
+    const res = applyBlokusAction(
+      liveState,
+      -1,
+      move
+        ? {
+            kind: 'place',
+            pieceId: move.pieceId,
+            rotation: move.rotation,
+            flipped: move.flipped,
+            anchorRow: move.anchorRow,
+            anchorCol: move.anchorCol,
+          }
+        : { kind: 'pass' },
+      true
+    );
+    table.state = res.state;
+    if (res.finishedNow || res.state.phase === 'finished') {
+      table.status = 'finished';
+      const winnerSeats = res.state.players
+        .filter((p) => !p.isBot && res.state.winnerColorIndices.includes(p.colorIdx))
+        .map((p) => p.seatIndex);
+      awardTableCoins(room, table, winnerSeats, 220, 75);
+    }
+    broadcastTable(room, table);
+
+    if (table.status === 'playing' && res.state.phase === 'playing') {
+      scheduleBlokusBotMove(room, table);
+    }
+  }, 560);
+
+  blokusBotTimers.set(key, timer);
+}
+
 function startTableGame(table: TableSession) {
   if (table.gameType === 'chess') {
     if (table.boardGame === 'turkish_checkers') {
@@ -843,6 +998,32 @@ function startTableGame(table: TableSession) {
       .filter((idx) => idx >= 0);
     const activeSeats = table.practiceMode ? [0, 1] : occupiedSeats;
     table.state = createInitialEmlakState(activeSeats);
+  } else if (table.gameType === 'langirt') {
+    const occupiedSeats = table.seats
+      .map((pid, idx) => (pid ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const activeSeats = table.practiceMode ? [occupiedSeats[0] ?? 0] : occupiedSeats;
+    table.state = createInitialLangirtState(activeSeats, table.langirtOptions, table.practiceMode);
+  } else if (table.gameType === 'airhockey') {
+    const occupiedSeats = table.seats
+      .map((pid, idx) => (pid ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const activeSeats = table.practiceMode ? [occupiedSeats[0] ?? 0] : occupiedSeats;
+    table.state = createInitialAirHockeyState(
+      activeSeats,
+      table.airHockeyOptions,
+      table.practiceMode
+    );
+  } else if (table.gameType === 'blokus') {
+    const occupiedSeats = table.seats
+      .map((pid, idx) => (pid ? idx : -1))
+      .filter((idx) => idx >= 0);
+    const activeSeats = table.practiceMode ? [occupiedSeats[0] ?? 0] : occupiedSeats;
+    table.state = createInitialBlokusState(
+      activeSeats,
+      table.blokusOptions,
+      table.practiceMode
+    );
   } else if (table.gameType === 'roulette') {
     table.state = createInitialRouletteState();
   } else if (table.gameType === 'blackjack') {
@@ -921,6 +1102,7 @@ function standUpPlayer(room: ServerRoom, player: CafePlayer) {
       }
     } else if (table.status === 'playing' || table.status === 'finished') {
       if (table.practiceMode || remainingSeated < (def?.minPlayers ?? 2)) {
+        clearBlokusBotTimer(room.code, table.tableId);
         table.status = 'open';
         table.practiceMode = false;
         table.state = null;
@@ -1033,6 +1215,80 @@ setInterval(() => {
     }
   }
 }, 1000);
+
+// Compact 50Hz real-time physics broadcast (skips full TableSession wrapper & React re-renders)
+function broadcastRealtimeTick(room: ServerRoom, table: TableSession) {
+  const recipients = new Set<string>();
+  for (const pid of table.seats) {
+    if (pid) recipients.add(pid);
+  }
+  for (const sid of table.spectatorIds ?? []) {
+    if (sid) recipients.add(sid);
+  }
+  if (recipients.size === 0) return;
+
+  const payload = JSON.stringify({
+    type: 'table:tick',
+    tableId: table.tableId,
+    state: table.state,
+  });
+  for (const pid of recipients) {
+    const ws = room.sockets.get(pid);
+    if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 16_384) {
+      ws.send(payload);
+    }
+  }
+}
+
+// Tick real-time Langırt & Air Hockey physics tables at 60Hz (zero work when none active)
+let lastRealtimeTickAt = Date.now();
+setInterval(() => {
+  const now = Date.now();
+  const dtSec = Math.min(0.05, Math.max(0.004, (now - lastRealtimeTickAt) / 1000));
+  lastRealtimeTickAt = now;
+
+  for (const room of rooms.values()) {
+    if (room.sockets.size === 0) continue;
+    for (const table of Object.values(room.tables)) {
+      if (table.status !== 'playing' || !table.state) continue;
+
+      if (table.gameType === 'langirt') {
+        if (table.practiceMode && (table.spectatorIds?.length ?? 0) === 0) continue;
+        const lState = table.state as LangirtState;
+        const { finishedNow } = stepLangirtState(lState, dtSec, now);
+        if (finishedNow) {
+          table.status = 'finished';
+          const winnerTeam = lState.winner;
+          const winnerSeats = lState.assignments
+            .filter((a) => !a.isBot && a.team === winnerTeam && a.seatIndex >= 0)
+            .map((a) => a.seatIndex);
+          awardTableCoins(room, table, winnerSeats, 220, 75);
+          broadcastTable(room, table);
+        } else {
+          broadcastRealtimeTick(room, table);
+        }
+      } else if (table.gameType === 'airhockey') {
+        if (table.practiceMode && (table.spectatorIds?.length ?? 0) === 0) continue;
+        const ahState = table.state as AirHockeyState;
+        const { finishedNow } = stepAirHockeyState(ahState, dtSec, now);
+        if (finishedNow) {
+          table.status = 'finished';
+          const winSeat =
+            ahState.winner === 'red'
+              ? ahState.seatSides.redSeat
+              : ahState.winner === 'blue'
+              ? ahState.seatSides.blueSeat
+              : -1;
+          const winnerSeats = winSeat >= 0 ? [winSeat] : [];
+          awardTableCoins(room, table, winnerSeats, 200, 65);
+          broadcastTable(room, table);
+        } else {
+          broadcastRealtimeTick(room, table);
+        }
+      }
+    }
+  }
+}, 16);
 
 // Tick wandering/sleeping cafe cat AI smoothly (4Hz only for rooms with active players)
 setInterval(() => {
@@ -1222,6 +1478,17 @@ async function startServer() {
         const playerId = `p-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
         const sessionToken = crypto.randomBytes(16).toString('hex');
         const spawnOffset = (room.players.size % 5) * 38 - 76;
+        const savedEco = msg.savedEconomy;
+        const ownedItems = sanitizeOwnedItems(savedEco?.ownedItems);
+        const cosmetics = sanitizeCosmetics(savedEco?.cosmetics, ownedItems);
+        const restoredChips =
+          typeof savedEco?.chips === 'number' &&
+          Number.isFinite(savedEco.chips) &&
+          savedEco.chips >= 0 &&
+          savedEco.chips <= 500_000
+            ? Math.round(savedEco.chips)
+            : STARTING_CHIPS;
+
         const player: CafePlayer = {
           id: playerId,
           name: sanitizeName(msg.name),
@@ -1230,8 +1497,10 @@ async function startServer() {
           facing: Math.PI / 2,
           moving: false,
           avatar: sanitizeAvatar(msg.avatar),
+          cosmetics,
+          ownedItems,
           drink: 'none',
-          chips: STARTING_CHIPS,
+          chips: restoredChips,
           drunkLevel: 0,
           drunkUntil: 0,
           seatedTableId: null,
@@ -1386,15 +1655,11 @@ async function startServer() {
       }
 
       if (msg.type === 'casino:refill') {
-        if (!currentRoom.secretRoomUnlockedIds.has(player.id)) {
-          sendMsg(ws, { type: 'toast', message: 'Önce özel odaya girmelisin.' });
-          return;
-        }
         const currentChips = player.chips ?? STARTING_CHIPS;
         if (currentChips >= 250) {
           sendMsg(ws, {
             type: 'toast',
-            message: 'Fişin hâlâ yeterli (250 fişin altında ücretsiz kasa avansı açılır).',
+            message: 'Bakiyen hâlâ yeterli (250 jetonun altında ücretsiz kasa avansı açılır).',
           });
           return;
         }
@@ -1406,8 +1671,65 @@ async function startServer() {
         });
         sendMsg(ws, {
           type: 'toast',
-          message: '+500 ücretsiz oyun fişi eklendi!',
+          message: '+500 ücretsiz kafe jetonu eklendi!',
         });
+        return;
+      }
+
+      if (msg.type === 'shop:buy') {
+        const item = getShopItem(String(msg.itemId ?? ''));
+        if (!item) return;
+        const owned = player.ownedItems ?? [];
+        if (owned.includes(item.id)) {
+          sendMsg(ws, { type: 'toast', message: 'Bu ürüne zaten sahipsin.' });
+          return;
+        }
+        const currentChips = player.chips ?? STARTING_CHIPS;
+        if (currentChips < item.price) {
+          sendMsg(ws, {
+            type: 'toast',
+            message: `Yetersiz jeton! ${item.price - currentChips} jeton daha gerekiyor.`,
+          });
+          return;
+        }
+        player.chips = currentChips - item.price;
+        player.ownedItems = [...owned, item.id];
+        player.cosmetics = {
+          ...(player.cosmetics ?? DEFAULT_COSMETICS),
+          [item.category]: item.id,
+        };
+        broadcast(currentRoom, {
+          type: 'player:chips',
+          playerId: player.id,
+          chips: player.chips,
+        });
+        broadcast(currentRoom, { type: 'player:updated', player });
+        sendMsg(ws, {
+          type: 'toast',
+          message: `${item.name} satın alındı ve kuşanıldı!`,
+        });
+        return;
+      }
+
+      if (msg.type === 'shop:equip') {
+        const validCats: ShopCategory[] = ['hat', 'eyewear', 'outfit', 'aura', 'title'];
+        const category = msg.category;
+        if (!validCats.includes(category)) return;
+        const itemId = String(msg.itemId ?? '');
+        const defaultVal = category === 'outfit' ? 'default' : 'none';
+        if (itemId !== defaultVal) {
+          const item = getShopItem(itemId);
+          if (!item || item.category !== category) return;
+          if (!(player.ownedItems ?? []).includes(itemId)) {
+            sendMsg(ws, { type: 'toast', message: 'Önce bu ürünü mağazadan satın almalısın.' });
+            return;
+          }
+        }
+        player.cosmetics = {
+          ...(player.cosmetics ?? DEFAULT_COSMETICS),
+          [category]: itemId,
+        };
+        broadcast(currentRoom, { type: 'player:updated', player });
         return;
       }
 
@@ -1719,6 +2041,7 @@ async function startServer() {
 
         // If practice mode was running solo and a real friend sits, reset to open lobby so they can play together!
         if (table.practiceMode && !isDropInCasino) {
+          clearBlokusBotTimer(currentRoom.code, table.tableId);
           table.practiceMode = false;
           table.status = 'open';
           table.state = null;
@@ -1840,6 +2163,9 @@ async function startServer() {
         ) {
           table.practiceMode = false;
           startTableGame(table);
+          if (table.gameType === 'blokus') {
+            scheduleBlokusBotMove(currentRoom, table);
+          }
         }
 
         broadcastTable(currentRoom, table);
@@ -1860,6 +2186,9 @@ async function startServer() {
         }
         table.practiceMode = true;
         startTableGame(table);
+        if (table.gameType === 'blokus') {
+          scheduleBlokusBotMove(currentRoom, table);
+        }
         broadcastTable(currentRoom, table);
         return;
       }
@@ -2124,6 +2453,84 @@ async function startServer() {
           broadcastTable(currentRoom, table);
           return;
         }
+        if (table.gameType === 'langirt' && msg.langirtOptions) {
+          const prev: LangirtOptions = table.langirtOptions ?? { ...DEFAULT_LANGIRT_OPTIONS };
+          const inc = msg.langirtOptions;
+          table.langirtOptions = {
+            targetScore:
+              inc.targetScore === 5 || inc.targetScore === 7 || inc.targetScore === 10
+                ? inc.targetScore
+                : prev.targetScore,
+            ballSpeed:
+              inc.ballSpeed === 'normal' || inc.ballSpeed === 'turbo'
+                ? inc.ballSpeed
+                : prev.ballSpeed,
+          };
+          table.readyPlayerIds = [];
+          broadcastTable(currentRoom, table);
+          return;
+        }
+        if (table.gameType === 'airhockey' && msg.airHockeyOptions) {
+          const prev: AirHockeyOptions = table.airHockeyOptions ?? {
+            ...DEFAULT_AIR_HOCKEY_OPTIONS,
+          };
+          const inc = msg.airHockeyOptions;
+          table.airHockeyOptions = {
+            targetScore:
+              inc.targetScore === 5 || inc.targetScore === 7 || inc.targetScore === 10
+                ? inc.targetScore
+                : prev.targetScore,
+            puckSpeed:
+              inc.puckSpeed === 'normal' || inc.puckSpeed === 'turbo'
+                ? inc.puckSpeed
+                : prev.puckSpeed,
+          };
+          table.readyPlayerIds = [];
+          broadcastTable(currentRoom, table);
+          return;
+        }
+        if (table.gameType === 'blokus' && msg.blokusOptions) {
+          const prev: BlokusOptions = table.blokusOptions ?? { ...DEFAULT_BLOKUS_OPTIONS };
+          const inc = msg.blokusOptions;
+          table.blokusOptions = {
+            boardMode:
+              inc.boardMode === 'auto' ||
+              inc.boardMode === 'duo14' ||
+              inc.boardMode === 'classic20'
+                ? inc.boardMode
+                : prev.boardMode,
+          };
+          table.readyPlayerIds = [];
+          broadcastTable(currentRoom, table);
+          return;
+        }
+        return;
+      }
+
+      if (msg.type === 'table:switch_seat') {
+        if (!player.seatedTableId || player.seatIndex === null) return;
+        const table = currentRoom.tables[player.seatedTableId];
+        const def = CAFE_TABLES.find((t) => t.id === player.seatedTableId);
+        if (!table || !def || table.status !== 'open') return;
+        const targetSeat = Number(msg.seatIndex);
+        if (
+          !Number.isInteger(targetSeat) ||
+          targetSeat < 0 ||
+          targetSeat >= def.maxPlayers ||
+          table.seats[targetSeat] !== null
+        ) {
+          return;
+        }
+        const prevSeat = table.seats.indexOf(player.id);
+        if (prevSeat !== -1) table.seats[prevSeat] = null;
+        table.seats[targetSeat] = player.id;
+        table.readyPlayerIds = table.readyPlayerIds.filter((id) => id !== player.id);
+        player.seatIndex = targetSeat;
+        player.x = def.x + def.seats[targetSeat].dx;
+        player.y = def.y + def.seats[targetSeat].dy;
+        player.facing = def.seats[targetSeat].facing;
+        broadcast(currentRoom, { type: 'player:updated', player });
+        broadcastTable(currentRoom, table);
         return;
       }
 
@@ -2134,9 +2541,14 @@ async function startServer() {
         if (!table || !def) return;
         const seatedCount = table.seats.filter(Boolean).length;
         if (table.practiceMode || seatedCount >= def.minPlayers) {
+          clearBlokusBotTimer(currentRoom.code, table.tableId);
           startTableGame(table);
+          if (table.gameType === 'blokus') {
+            scheduleBlokusBotMove(currentRoom, table);
+          }
           broadcastTable(currentRoom, table);
         } else {
+          clearBlokusBotTimer(currentRoom.code, table.tableId);
           table.status = 'open';
           table.state = null;
           table.readyPlayerIds = [];
@@ -2149,6 +2561,7 @@ async function startServer() {
         if (!player.seatedTableId) return;
         const table = currentRoom.tables[player.seatedTableId];
         if (!table) return;
+        clearBlokusBotTimer(currentRoom.code, table.tableId);
         table.status = 'open';
         table.practiceMode = false;
         table.state = null;
@@ -2429,8 +2842,47 @@ async function startServer() {
           }
           if (!res.ok) return;
           table.state = res.state;
-          if (res.state.turnPhase === 'game_over') table.status = 'finished';
+          if (res.state.turnPhase === 'game_over') {
+            table.status = 'finished';
+            const winSeats = res.state.winnerSeat !== null ? [res.state.winnerSeat] : [];
+            awardTableCoins(currentRoom, table, winSeats, 350, 100);
+          }
           broadcastTable(currentRoom, table);
+          return;
+        }
+
+        if (table.gameType === 'langirt') {
+          const state = table.state as LangirtState;
+          applyLangirtInput(state, player.seatIndex, action);
+          return;
+        }
+
+        if (table.gameType === 'airhockey') {
+          const state = table.state as AirHockeyState;
+          applyAirHockeyInput(state, player.seatIndex, action);
+          return;
+        }
+
+        if (table.gameType === 'blokus') {
+          const state = table.state as BlokusState;
+          const res = applyBlokusAction(state, player.seatIndex, action, allowAny);
+          if (res.error) {
+            sendMsg(ws, { type: 'toast', message: res.error });
+            return;
+          }
+          table.state = res.state;
+          if (res.finishedNow || res.state.phase === 'finished') {
+            clearBlokusBotTimer(currentRoom.code, table.tableId);
+            table.status = 'finished';
+            const winnerSeats = res.state.players
+              .filter((p) => !p.isBot && res.state.winnerColorIndices.includes(p.colorIdx))
+              .map((p) => p.seatIndex);
+            awardTableCoins(currentRoom, table, winnerSeats, 220, 75);
+          }
+          broadcastTable(currentRoom, table);
+          if (table.status === 'playing' && res.state.phase === 'playing') {
+            scheduleBlokusBotMove(currentRoom, table);
+          }
           return;
         }
 
