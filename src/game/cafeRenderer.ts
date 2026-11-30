@@ -1,8 +1,13 @@
 import {
   CAFE_EMOTES,
   CAFE_TABLES,
+  CASINO_RIGHT_X,
   DANCER_POS,
   GUARD_LOCKED_POS,
+  HIDDEN_PASSAGE_Y_TOP,
+  HIDDEN_ROOM_WIDTH,
+  HIDDEN_WALL_W,
+  HIDDEN_WALL_X,
   JUKEBOX_INTERACT_POINT,
   JUKEBOX_RECT,
   MAIN_ROOM_WIDTH,
@@ -66,6 +71,7 @@ export interface CafeRenderInput {
   nearCat?: boolean;
   nearGuard?: boolean;
   secretRoomUnlocked?: boolean;
+  inHiddenRoom?: boolean;
   guardPosY?: number;
   guardSpeech?: { text: string; ok: boolean; at: number } | null;
   musicPlaying?: boolean;
@@ -4032,6 +4038,7 @@ export function renderCafeWorld(input: CafeRenderInput) {
     nearCat,
     nearGuard,
     secretRoomUnlocked = false,
+    inHiddenRoom = false,
     guardPosY = GUARD_LOCKED_POS.y,
     guardSpeech = null,
     musicPlaying,
@@ -4084,11 +4091,25 @@ export function renderCafeWorld(input: CafeRenderInput) {
   // Dividing wall between main cafe and adjacent right room (doorway between 474..614)
   ctx.fillRect(SECRET_WALL_X, 0, SECRET_WALL_W, SECRET_DOOR_Y_TOP);
   ctx.fillRect(SECRET_WALL_X, SECRET_DOOR_Y_BOTTOM, SECRET_WALL_W, WORLD_HEIGHT - SECRET_DOOR_Y_BOTTOM);
+  // Dividing wall between casino right room and secret empty room:
+  // Drawn completely solid from outside so the passage is invisible; reveals exit gap once inside.
+  ctx.fillRect(
+    HIDDEN_WALL_X,
+    0,
+    HIDDEN_WALL_W,
+    inHiddenRoom ? HIDDEN_PASSAGE_Y_TOP : WORLD_HEIGHT
+  );
 
-  // Wall trim molding (split neatly across both rooms)
+  // Wall trim molding (split neatly across all rooms)
   ctx.fillStyle = '#734729';
   ctx.fillRect(34, 86, SECRET_WALL_X - 34, 6);
-  ctx.fillRect(SECRET_WALL_X + SECRET_WALL_W, 86, WORLD_WIDTH - (SECRET_WALL_X + SECRET_WALL_W) - 34, 6);
+  ctx.fillRect(
+    SECRET_WALL_X + SECRET_WALL_W,
+    86,
+    HIDDEN_WALL_X - (SECRET_WALL_X + SECRET_WALL_W),
+    6
+  );
+  ctx.fillRect(CASINO_RIGHT_X, 86, WORLD_WIDTH - CASINO_RIGHT_X - 34, 6);
 
   // Sunlit arched cafe windows along top wall of BOTH main cafe and right room
   const windowXs = [1010, 1200, 1390, 1830, 2110, 2390, 2670];
@@ -4192,11 +4213,10 @@ export function renderCafeWorld(input: CafeRenderInput) {
   drawPlant(ctx, MAIN_ROOM_WIDTH - 72, 126, time);
   drawPlant(ctx, 70, WORLD_HEIGHT - 76, time);
   drawPlant(ctx, MAIN_ROOM_WIDTH - 72, WORLD_HEIGHT - 76, time);
-  // Right room 4 corners
+  // Right room corners (bottom-right plant is drawn in foreground after players so players slip under its leaves)
   drawPlant(ctx, MAIN_ROOM_WIDTH + 36, 126, time);
-  drawPlant(ctx, WORLD_WIDTH - 72, 126, time);
+  drawPlant(ctx, CASINO_RIGHT_X - 72, 126, time);
   drawPlant(ctx, MAIN_ROOM_WIDTH + 36, WORLD_HEIGHT - 76, time);
-  drawPlant(ctx, WORLD_WIDTH - 72, WORLD_HEIGHT - 76, time);
 
   // Tea bar, VIP bar & Jukebox subtle floor interaction markers
   if (nearTeaBar) {
@@ -4235,12 +4255,16 @@ export function renderCafeWorld(input: CafeRenderInput) {
     | { kind: 'cat'; y: number; cat: RenderCat }
     | { kind: 'player'; y: number; player: RenderPlayer };
 
+  const visiblePlayers = inHiddenRoom
+    ? players
+    : players.filter((p) => p.renderX <= HIDDEN_WALL_X + HIDDEN_WALL_W / 2);
+
   const items: DrawItem[] = [
     ...CAFE_TABLES.map((def) => ({ kind: 'table' as const, y: def.y, def })),
     { kind: 'dancer' as const, y: DANCER_POS.y },
     { kind: 'guard' as const, y: guardPosY },
     ...(cat ? [{ kind: 'cat' as const, y: cat.renderY, cat }] : []),
-    ...players.map((player) => ({ kind: 'player' as const, y: player.renderY, player })),
+    ...visiblePlayers.map((player) => ({ kind: 'player' as const, y: player.renderY, player })),
   ];
   items.sort((a, b) => a.y - b.y);
 
@@ -4285,7 +4309,10 @@ export function renderCafeWorld(input: CafeRenderInput) {
   }
 
   // 6a. Hand-holding Halay raised arms connecting adjacent dancers
-  drawHalayHandLinks(ctx, players, halayIds, time, Boolean(musicPlaying));
+  drawHalayHandLinks(ctx, visiblePlayers, halayIds, time, Boolean(musicPlaying));
+
+  // 6a-2. Foreground bottom-right casino plant (conceals the hidden room passage)
+  drawPlant(ctx, CASINO_RIGHT_X - 72, WORLD_HEIGHT - 76, time);
 
   // 6b. Flying banknotes, gold coins & "+₺" celebration effects over characters
   drawMoneyThrowEffects(ctx, tipEvents, nowMs);
@@ -4296,7 +4323,7 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.fillRect(
       SECRET_WALL_X + SECRET_WALL_W,
       0,
-      WORLD_WIDTH - (SECRET_WALL_X + SECRET_WALL_W),
+      CASINO_RIGHT_X - (SECRET_WALL_X + SECRET_WALL_W),
       WORLD_HEIGHT
     );
   }
@@ -4322,6 +4349,12 @@ export function renderCafeWorld(input: CafeRenderInput) {
           { x: 2660, y: 740, r: 195, a: 0.1 },
         ]
       : []),
+    ...(inHiddenRoom
+      ? [
+          { x: CASINO_RIGHT_X + HIDDEN_ROOM_WIDTH * 0.34, y: WORLD_HEIGHT * 0.48, r: 240, a: 0.11 },
+          { x: CASINO_RIGHT_X + HIDDEN_ROOM_WIDTH * 0.7, y: WORLD_HEIGHT * 0.52, r: 240, a: 0.11 },
+        ]
+      : []),
   ];
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
@@ -4336,6 +4369,12 @@ export function renderCafeWorld(input: CafeRenderInput) {
     ctx.fill();
   }
   ctx.restore();
+
+  // 8. Completely conceal the hidden room beyond the casino wall when outside
+  if (!inHiddenRoom) {
+    ctx.fillStyle = '#140e0a';
+    ctx.fillRect(CASINO_RIGHT_X, 0, WORLD_WIDTH - CASINO_RIGHT_X + 2, WORLD_HEIGHT);
+  }
 
   ctx.restore();
 

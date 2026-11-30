@@ -30,6 +30,7 @@ import {
 import {
   CAFE_OBSTACLES,
   CAFE_TABLES,
+  CASINO_RIGHT_X,
   DANCER_INTERACT_POINT,
   DANCER_POS,
   GUARD_INTERACT_POINT,
@@ -37,6 +38,8 @@ import {
   GUARD_LOCKED_RECT,
   GUARD_UNLOCKED_POS,
   GUARD_UNLOCKED_RECT,
+  HIDDEN_PASSAGE_Y_TOP,
+  HIDDEN_WALL_X,
   JUKEBOX_INTERACT_POINT,
   JUKEBOX_RECT,
   MAIN_ROOM_WIDTH,
@@ -926,9 +929,15 @@ export function CafeWorld({
       const focusX = me?.seatedTableId ? me.x : localPosRef.current.x;
       const focusY = me?.seatedTableId ? me.y : localPosRef.current.y;
 
+      const inHiddenRoom =
+        secretRoomUnlockedRef.current && focusX > HIDDEN_WALL_X + 6;
       const halfViewW = viewW / (2 * cameraRef.current.zoom);
       const halfViewH = viewH / (2 * cameraRef.current.zoom);
-      const maxWorldX = secretRoomUnlockedRef.current ? WORLD_WIDTH : MAIN_ROOM_WIDTH + 96;
+      const maxWorldX = !secretRoomUnlockedRef.current
+        ? MAIN_ROOM_WIDTH + 96
+        : inHiddenRoom
+        ? WORLD_WIDTH
+        : CASINO_RIGHT_X;
       const clampedX =
         maxWorldX <= halfViewW * 2
           ? maxWorldX / 2
@@ -996,6 +1005,7 @@ export function CafeWorld({
         nearCat: nearCatRef.current,
         nearGuard: nearGuardRef.current,
         secretRoomUnlocked: secretRoomUnlockedRef.current,
+        inHiddenRoom,
         guardPosY: guardYRef.current,
         guardSpeech: fb ? { text: fb.message, ok: fb.ok, at: fb.at } : null,
         musicPlaying: musicRef.current.playing,
@@ -1249,7 +1259,26 @@ export function CafeWorld({
     }
 
     // Otherwise walk to tapped floor spot
-    const maxWalkX = secretRoomUnlockedRef.current ? WORLD_WIDTH - 52 : SECRET_WALL_X - 24;
+    const currentlyInHiddenRoom =
+      secretRoomUnlockedRef.current && localPosRef.current.x > HIDDEN_WALL_X + 6;
+    if (
+      secretRoomUnlockedRef.current &&
+      !currentlyInHiddenRoom &&
+      wx >= CASINO_RIGHT_X - 115 &&
+      wy >= HIDDEN_PASSAGE_Y_TOP - 16
+    ) {
+      walkGoalRef.current = {
+        x: Math.min(CASINO_RIGHT_X + 42, Math.max(wx, CASINO_RIGHT_X + 24)),
+        y: Math.max(HIDDEN_PASSAGE_Y_TOP + 22, Math.min(WORLD_HEIGHT - 56, wy)),
+        at: Date.now(),
+      };
+      return;
+    }
+    const maxWalkX = !secretRoomUnlockedRef.current
+      ? SECRET_WALL_X - 24
+      : currentlyInHiddenRoom
+      ? WORLD_WIDTH - 52
+      : HIDDEN_WALL_X - 20;
     walkGoalRef.current = {
       x: Math.max(52, Math.min(maxWalkX, wx)),
       y: Math.max(104, Math.min(WORLD_HEIGHT - 52, wy)),

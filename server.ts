@@ -26,6 +26,9 @@ import {
   DEFAULT_SCRIBBLE_ART_OPTIONS,
   DEFAULT_SECRET_ROOM_PASSWORD,
   DEFAULT_TELEPHONE_OPTIONS,
+  HIDDEN_PASSAGE_Y_TOP,
+  HIDDEN_WALL_W,
+  HIDDEN_WALL_X,
   SECRET_DOOR_Y_BOTTOM,
   SECRET_DOOR_Y_TOP,
   SECRET_WALL_W,
@@ -1658,6 +1661,17 @@ async function startServer() {
             player.x <= SECRET_WALL_X + SECRET_WALL_W / 2
               ? SECRET_WALL_X - 18
               : SECRET_WALL_X + SECRET_WALL_W + 18;
+        }
+        // Prevent walking through solid upper section of the hidden room dividing wall
+        const inHiddenWallBand =
+          nextX > HIDDEN_WALL_X - 16 && nextX < HIDDEN_WALL_X + HIDDEN_WALL_W + 16;
+        const inHiddenPassage =
+          nextY >= HIDDEN_PASSAGE_Y_TOP + 6 && nextY <= WORLD_HEIGHT - 44;
+        if (inHiddenWallBand && !inHiddenPassage) {
+          nextX =
+            player.x <= HIDDEN_WALL_X + HIDDEN_WALL_W / 2
+              ? HIDDEN_WALL_X - 18
+              : HIDDEN_WALL_X + HIDDEN_WALL_W + 18;
         }
         player.x = nextX;
         player.y = nextY;

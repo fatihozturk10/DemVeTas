@@ -491,10 +491,12 @@ export interface DancerTipEvent {
   phrase: string;
 }
 
-// Logical cafe world dimensions (Main Cafe + Adjacent Empty Right Room)
+// Logical cafe world dimensions (Main Cafe + Casino Right Room + Secret Empty Room)
 export const MAIN_ROOM_WIDTH = 1680;
 export const RIGHT_ROOM_WIDTH = 1280;
-export const WORLD_WIDTH = MAIN_ROOM_WIDTH + RIGHT_ROOM_WIDTH;
+export const CASINO_RIGHT_X = MAIN_ROOM_WIDTH + RIGHT_ROOM_WIDTH; // 2960
+export const HIDDEN_ROOM_WIDTH = 860;
+export const WORLD_WIDTH = CASINO_RIGHT_X + HIDDEN_ROOM_WIDTH; // 3820
 export const WORLD_HEIGHT = 1040;
 
 // Dividing wall & guarded right-side entrance into the adjacent room
@@ -503,6 +505,12 @@ export const SECRET_WALL_W = 36;
 export const SECRET_DOOR_Y_TOP = 474;
 export const SECRET_DOOR_Y_BOTTOM = 614;
 export const SECRET_DOOR_CENTER_Y = (SECRET_DOOR_Y_TOP + SECRET_DOOR_Y_BOTTOM) / 2;
+
+// Secret unmarked passage behind the casino's bottom-right potted plant
+export const HIDDEN_WALL_X = CASINO_RIGHT_X - 36; // 2924..2960
+export const HIDDEN_WALL_W = 36;
+export const HIDDEN_PASSAGE_Y_TOP = WORLD_HEIGHT - 122; // 918
+export const HIDDEN_PASSAGE_Y_BOTTOM = WORLD_HEIGHT - 36; // 1004
 
 export const SECRET_DOOR_BARRIER: ObstacleRect = {
   x: SECRET_WALL_X - 8,
@@ -907,11 +915,13 @@ export const CAFE_OBSTACLES: ObstacleRect[] = [
   { x: 0, y: WORLD_HEIGHT - 36, w: WORLD_WIDTH, h: 36 },
   // Left wall
   { x: 0, y: 0, w: 36, h: WORLD_HEIGHT },
-  // Outer right wall (far right of adjacent room)
+  // Outer right wall (far right of secret hidden room)
   { x: WORLD_WIDTH - 36, y: 0, w: 36, h: WORLD_HEIGHT },
   // Dividing wall between main cafe and adjacent right room (open doorway between 474..614)
   { x: SECRET_WALL_X, y: 0, w: SECRET_WALL_W, h: SECRET_DOOR_Y_TOP },
   { x: SECRET_WALL_X, y: SECRET_DOOR_Y_BOTTOM, w: SECRET_WALL_W, h: WORLD_HEIGHT - SECRET_DOOR_Y_BOTTOM },
+  // Dividing wall between casino right room and hidden empty room (unmarked passage behind bottom-right plant)
+  { x: HIDDEN_WALL_X, y: 0, w: HIDDEN_WALL_W, h: HIDDEN_PASSAGE_Y_TOP },
   // Tea bar counter
   TEA_BAR_RECT,
   // Backroom VIP Cocktail Bar counter
@@ -929,11 +939,10 @@ export const CAFE_OBSTACLES: ObstacleRect[] = [
   { x: MAIN_ROOM_WIDTH - 96, y: 102, w: 48, h: 48 },
   { x: 46, y: WORLD_HEIGHT - 100, w: 48, h: 48 },
   { x: MAIN_ROOM_WIDTH - 96, y: WORLD_HEIGHT - 100, w: 48, h: 48 },
-  // Potted plants (Right adjacent room 4 corners)
+  // Potted plants (Right adjacent room — bottom-right plant has no obstacle so players walk through it)
   { x: MAIN_ROOM_WIDTH + 12, y: 102, w: 48, h: 48 },
-  { x: WORLD_WIDTH - 96, y: 102, w: 48, h: 48 },
+  { x: CASINO_RIGHT_X - 96, y: 102, w: 48, h: 48 },
   { x: MAIN_ROOM_WIDTH + 12, y: WORLD_HEIGHT - 100, w: 48, h: 48 },
-  { x: WORLD_WIDTH - 96, y: WORLD_HEIGHT - 100, w: 48, h: 48 },
   // Table footprints
   ...CAFE_TABLES.map((t) => ({
     x: t.x - t.width / 2,
