@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { Check, Copy, Disc3, Eye, EyeOff, LogOut, MessageSquare, Play, SlidersHorizontal, Smile, UserPlus, Users } from 'lucide-react';
 import {
+  ABALONE_LAYOUT_LABELS,
   BOARD_GAME_LABELS,
   CAFE_TABLES,
   CARD_GAME_LABELS,
+  DEFAULT_ABALONE_OPTIONS,
   DEFAULT_AIR_HOCKEY_OPTIONS,
   DEFAULT_BATTLESHIP_OPTIONS,
   DEFAULT_BLOKUS_OPTIONS,
@@ -23,6 +25,8 @@ import {
   GAME_LABELS,
   PICTIONARY_CATEGORY_LABELS,
   QUICK_CHAT_PHRASES,
+  type AbaloneLayout,
+  type AbaloneOptions,
   type AirHockeyOptions,
   type BattleshipOptions,
   type BlokusOptions,
@@ -68,6 +72,7 @@ import type { EmlakState } from '../shared/emlak';
 import type { RouletteState } from '../shared/roulette';
 import type { BlackjackClientState } from '../shared/blackjack';
 import type { BlokusState } from '../shared/blokus';
+import type { AbaloneState } from '../shared/abalone';
 import { ChessBoard } from './games/ChessBoard';
 import { TurkishCheckersBoard } from './games/TurkishCheckersBoard';
 import { BattleshipBoard } from './games/BattleshipBoard';
@@ -88,6 +93,7 @@ import { EmlakBoard } from './games/EmlakBoard';
 import { LangirtGame } from './games/LangirtGame';
 import { AirHockeyGame } from './games/AirHockeyGame';
 import { BlokusBoard } from './games/BlokusBoard';
+import { AbaloneBoard } from './games/AbaloneBoard';
 import { RouletteBoard } from './games/RouletteBoard';
 import { BlackjackBoard } from './games/BlackjackBoard';
 import { sound } from '../game/sound';
@@ -133,6 +139,7 @@ interface TableModalProps {
     langirtOptions?: Partial<LangirtOptions>;
     airHockeyOptions?: Partial<AirHockeyOptions>;
     blokusOptions?: Partial<BlokusOptions>;
+    abaloneOptions?: Partial<AbaloneOptions>;
   }) => void;
   onSwitchSeat?: (seatIndex: number) => void;
   onRematch: () => void;
@@ -1849,6 +1856,60 @@ export function TableModal({
               );
             })()}
 
+            {/* Abalone Settings */}
+            {table.gameType === 'abalone' && (() => {
+              const abOpts = table.abaloneOptions ?? DEFAULT_ABALONE_OPTIONS;
+              const layouts: Array<{ id: AbaloneLayout; desc: string }> = [
+                {
+                  id: 'classic',
+                  desc: 'Resmi başlangıç — karşılıklı 14’er bilye dizilimi',
+                },
+                {
+                  id: 'belgian',
+                  desc: 'Turnuva favorisi — köşelerde 4 papatya, hızlı çarpışma',
+                },
+                {
+                  id: 'german',
+                  desc: 'Merkeze yakın 4 papatya — anında taktiksel Sumito',
+                },
+              ];
+              return (
+                <div className="p-3.5 rounded-xl bg-[#160d08] border border-amber-200/12 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-amber-400" />
+                      Abalone Başlangıç Dizilimi
+                    </div>
+                    <span className="text-[11px] text-amber-200/60">14 vs 14 · 6 Düşüren Kazanır</span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    {layouts.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => safeUpdateOptions({ abaloneOptions: { layout: item.id } })}
+                        className={`p-2.5 rounded-xl border text-left transition-colors ${
+                          abOpts.layout === item.id
+                            ? 'bg-amber-600/20 border-amber-400 text-[#fbf2e4]'
+                            : 'bg-[#1d120b] border-amber-200/12 text-amber-100/75 hover:border-amber-200/35'
+                        }`}
+                      >
+                        <div className="text-xs font-bold">{ABALONE_LAYOUT_LABELS[item.id]}</div>
+                        <div className="text-[10px] text-amber-200/60 mt-0.5 leading-snug">
+                          {item.desc}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  <p className="text-[11px] leading-relaxed text-amber-100/65">
+                    Aynı çizgideki <strong className="text-amber-200">1, 2 veya 3</strong> bilyeni birlikte hareket ettir. Sayıca üstün olduğun hatlarda (<strong className="text-[#fbf2e4]">2v1, 3v1, 3v2</strong>) Sumito ile rakip bilyeleri itip tahtadan dışarı düşür; <strong className="text-emerald-300">6 bilyeyi</strong> ilk düşüren kazanır!
+                  </p>
+                </div>
+              );
+            })()}
+
             </div>
 
             {/* Invite Friend Room Code Strip */}
@@ -2098,6 +2159,17 @@ export function TableModal({
         ) : table.gameType === 'blokus' ? (
           <BlokusBoard
             state={table.state as BlokusState}
+            mySeat={effectiveSeat}
+            practiceMode={effectivePractice}
+            seatNames={seatNames}
+            isSpectator={isSpectator}
+            onAction={safeAction}
+            onRematch={safeRematch}
+            onReturnLobby={safeReturnLobby}
+          />
+        ) : table.gameType === 'abalone' ? (
+          <AbaloneBoard
+            state={table.state as AbaloneState}
             mySeat={effectiveSeat}
             practiceMode={effectivePractice}
             seatNames={seatNames}

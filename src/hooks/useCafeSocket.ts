@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
+  AbaloneOptions,
   AirHockeyOptions,
   AvatarConfig,
   BattleshipOptions,
@@ -818,6 +819,7 @@ export function useCafeSocket() {
       langirtOptions?: Partial<LangirtOptions>;
       airHockeyOptions?: Partial<AirHockeyOptions>;
       blokusOptions?: Partial<BlokusOptions>;
+      abaloneOptions?: Partial<AbaloneOptions>;
     }) => {
       sound.playWoodTap(440, 0.07);
       send({ type: 'table:update_options', ...payload });

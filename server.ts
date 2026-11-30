@@ -10,6 +10,7 @@ import {
   CAFE_TABLES,
   CAFE_TRACKS,
   DANCER_POS,
+  DEFAULT_ABALONE_OPTIONS,
   DEFAULT_AIR_HOCKEY_OPTIONS,
   DEFAULT_BATTLESHIP_OPTIONS,
   DEFAULT_BLOKUS_OPTIONS,
@@ -36,6 +37,7 @@ import {
   WORLD_HEIGHT,
   WORLD_WIDTH,
   isAlcoholicDrink,
+  type AbaloneOptions,
   type AirHockeyOptions,
   type AvatarConfig,
   type BattleshipOptions,
@@ -96,6 +98,12 @@ import {
   findSmartBlokusMove,
   type BlokusState,
 } from './src/shared/blokus.ts';
+import {
+  applyAbaloneAction,
+  createInitialAbaloneState,
+  findSmartAbaloneMove,
+  type AbaloneState,
+} from './src/shared/abalone.ts';
 import {
   applyChessMove,
   createInitialChessState,
@@ -327,6 +335,7 @@ function createInitialTables(): Record<string, TableSession> {
       langirtOptions: def.gameType === 'langirt' ? { ...DEFAULT_LANGIRT_OPTIONS } : undefined,
       airHockeyOptions: def.gameType === 'airhockey' ? { ...DEFAULT_AIR_HOCKEY_OPTIONS } : undefined,
       blokusOptions: def.gameType === 'blokus' ? { ...DEFAULT_BLOKUS_OPTIONS } : undefined,
+      abaloneOptions: def.gameType === 'abalone' ? { ...DEFAULT_ABALONE_OPTIONS } : undefined,
       state: null,
     };
   }
@@ -928,6 +937,64 @@ function scheduleBlokusBotMove(room: ServerRoom, table: TableSession) {
   blokusBotTimers.set(key, timer);
 }
 
+const abaloneBotTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+function clearAbaloneBotTimer(roomCode: string, tableId: string) {
+  const key = `${roomCode}:${tableId}`;
+  const existing = abaloneBotTimers.get(key);
+  if (existing) {
+    clearTimeout(existing);
+    abaloneBotTimers.delete(key);
+  }
+}
+
+function scheduleAbaloneBotMove(room: ServerRoom, table: TableSession) {
+  if (table.gameType !== 'abalone') return;
+  clearAbaloneBotTimer(room.code, table.tableId);
+  if (table.status !== 'playing' || !table.state) return;
+
+  const state = table.state as AbaloneState;
+  if (state.phase !== 'playing') return;
+  if (state.botColor === null || state.turn !== state.botColor) return;
+
+  const key = `${room.code}:${table.tableId}`;
+  const timer = setTimeout(() => {
+    abaloneBotTimers.delete(key);
+    if (!rooms.has(room.code)) return;
+    if (table.status !== 'playing' || table.gameType !== 'abalone' || !table.state) return;
+    const liveState = table.state as AbaloneState;
+    if (liveState.phase !== 'playing') return;
+    if (liveState.botColor === null || liveState.turn !== liveState.botColor) return;
+
+    const pick = findSmartAbaloneMove(liveState, liveState.botColor);
+    if (!pick) return;
+
+    const res = applyAbaloneAction(
+      liveState,
+      liveState.botColor,
+      { kind: 'move', marbles: pick.move.marbles, dir: pick.move.dir },
+      true
+    );
+    table.state = res.state;
+    if (res.finishedNow || res.state.phase === 'finished') {
+      table.status = 'finished';
+      const humanSeat = table.seats.findIndex(Boolean);
+      const winnerSeats =
+        res.state.winner !== null && res.state.winner !== res.state.botColor
+          ? table.practiceMode
+            ? humanSeat >= 0
+              ? [humanSeat]
+              : []
+            : [res.state.winner]
+          : [];
+      awardTableCoins(room, table, winnerSeats, 220, 75);
+    }
+    broadcastTable(room, table);
+  }, 580);
+
+  abaloneBotTimers.set(key, timer);
+}
+
 function startTableGame(table: TableSession) {
   if (table.gameType === 'chess') {
     if (table.boardGame === 'turkish_checkers') {
@@ -1024,6 +1091,8 @@ function startTableGame(table: TableSession) {
       table.blokusOptions,
       table.practiceMode
     );
+  } else if (table.gameType === 'abalone') {
+    table.state = createInitialAbaloneState(table.abaloneOptions, table.practiceMode);
   } else if (table.gameType === 'roulette') {
     table.state = createInitialRouletteState();
   } else if (table.gameType === 'blackjack') {
@@ -1103,6 +1172,7 @@ function standUpPlayer(room: ServerRoom, player: CafePlayer) {
     } else if (table.status === 'playing' || table.status === 'finished') {
       if (table.practiceMode || remainingSeated < (def?.minPlayers ?? 2)) {
         clearBlokusBotTimer(room.code, table.tableId);
+        clearAbaloneBotTimer(room.code, table.tableId);
         table.status = 'open';
         table.practiceMode = false;
         table.state = null;
@@ -2042,6 +2112,7 @@ async function startServer() {
         // If practice mode was running solo and a real friend sits, reset to open lobby so they can play together!
         if (table.practiceMode && !isDropInCasino) {
           clearBlokusBotTimer(currentRoom.code, table.tableId);
+          clearAbaloneBotTimer(currentRoom.code, table.tableId);
           table.practiceMode = false;
           table.status = 'open';
           table.state = null;
@@ -2188,6 +2259,8 @@ async function startServer() {
         startTableGame(table);
         if (table.gameType === 'blokus') {
           scheduleBlokusBotMove(currentRoom, table);
+        } else if (table.gameType === 'abalone') {
+          scheduleAbaloneBotMove(currentRoom, table);
         }
         broadcastTable(currentRoom, table);
         return;
@@ -2504,6 +2577,19 @@ async function startServer() {
           broadcastTable(currentRoom, table);
           return;
         }
+        if (table.gameType === 'abalone' && msg.abaloneOptions) {
+          const prev: AbaloneOptions = table.abaloneOptions ?? { ...DEFAULT_ABALONE_OPTIONS };
+          const inc = msg.abaloneOptions;
+          table.abaloneOptions = {
+            layout:
+              inc.layout === 'classic' || inc.layout === 'belgian' || inc.layout === 'german'
+                ? inc.layout
+                : prev.layout,
+          };
+          table.readyPlayerIds = [];
+          broadcastTable(currentRoom, table);
+          return;
+        }
         return;
       }
 
@@ -2542,13 +2628,17 @@ async function startServer() {
         const seatedCount = table.seats.filter(Boolean).length;
         if (table.practiceMode || seatedCount >= def.minPlayers) {
           clearBlokusBotTimer(currentRoom.code, table.tableId);
+          clearAbaloneBotTimer(currentRoom.code, table.tableId);
           startTableGame(table);
           if (table.gameType === 'blokus') {
             scheduleBlokusBotMove(currentRoom, table);
+          } else if (table.gameType === 'abalone') {
+            scheduleAbaloneBotMove(currentRoom, table);
           }
           broadcastTable(currentRoom, table);
         } else {
           clearBlokusBotTimer(currentRoom.code, table.tableId);
+          clearAbaloneBotTimer(currentRoom.code, table.tableId);
           table.status = 'open';
           table.state = null;
           table.readyPlayerIds = [];
@@ -2562,6 +2652,7 @@ async function startServer() {
         const table = currentRoom.tables[player.seatedTableId];
         if (!table) return;
         clearBlokusBotTimer(currentRoom.code, table.tableId);
+        clearAbaloneBotTimer(currentRoom.code, table.tableId);
         table.status = 'open';
         table.practiceMode = false;
         table.state = null;
@@ -2882,6 +2973,35 @@ async function startServer() {
           broadcastTable(currentRoom, table);
           if (table.status === 'playing' && res.state.phase === 'playing') {
             scheduleBlokusBotMove(currentRoom, table);
+          }
+          return;
+        }
+
+        if (table.gameType === 'abalone') {
+          const state = table.state as AbaloneState;
+          const res = applyAbaloneAction(state, player.seatIndex, action, allowAny);
+          if (res.error) {
+            sendMsg(ws, { type: 'toast', message: res.error });
+            return;
+          }
+          table.state = res.state;
+          if (res.finishedNow || res.state.phase === 'finished') {
+            clearAbaloneBotTimer(currentRoom.code, table.tableId);
+            table.status = 'finished';
+            const humanSeat = table.seats.findIndex(Boolean);
+            const winnerSeats =
+              res.state.winner !== null && res.state.winner !== res.state.botColor
+                ? table.practiceMode
+                  ? humanSeat >= 0
+                    ? [humanSeat]
+                    : []
+                  : [res.state.winner]
+                : [];
+            awardTableCoins(currentRoom, table, winnerSeats, 220, 75);
+          }
+          broadcastTable(currentRoom, table);
+          if (table.status === 'playing' && res.state.phase === 'playing') {
+            scheduleAbaloneBotMove(currentRoom, table);
           }
           return;
         }

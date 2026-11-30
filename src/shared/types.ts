@@ -1,10 +1,17 @@
-import type { PlayerCosmetics, ShopCategory } from './shop';
-import type { LangirtOptions } from './langirt';
-import type { AirHockeyOptions } from './airHockey';
-import type { BlokusOptions } from './blokus';
-export { DEFAULT_LANGIRT_OPTIONS, type LangirtOptions } from './langirt';
-export { DEFAULT_AIR_HOCKEY_OPTIONS, type AirHockeyOptions } from './airHockey';
-export { DEFAULT_BLOKUS_OPTIONS, type BlokusOptions } from './blokus';
+import type { PlayerCosmetics, ShopCategory } from './shop.ts';
+import type { LangirtOptions } from './langirt.ts';
+import type { AirHockeyOptions } from './airHockey.ts';
+import type { BlokusOptions } from './blokus.ts';
+import type { AbaloneOptions } from './abalone.ts';
+export { DEFAULT_LANGIRT_OPTIONS, type LangirtOptions } from './langirt.ts';
+export { DEFAULT_AIR_HOCKEY_OPTIONS, type AirHockeyOptions } from './airHockey.ts';
+export { DEFAULT_BLOKUS_OPTIONS, type BlokusOptions } from './blokus.ts';
+export {
+  ABALONE_LAYOUT_LABELS,
+  DEFAULT_ABALONE_OPTIONS,
+  type AbaloneLayout,
+  type AbaloneOptions,
+} from './abalone.ts';
 export {
   DEFAULT_COSMETICS,
   SHOP_CATEGORY_LABELS,
@@ -14,7 +21,7 @@ export {
   type PlayerCosmetics,
   type ShopCategory,
   type ShopItemDef,
-} from './shop';
+} from './shop.ts';
 
 export type GameType =
   | 'chess'
@@ -30,6 +37,7 @@ export type GameType =
   | 'langirt'
   | 'airhockey'
   | 'blokus'
+  | 'abalone'
   | 'roulette'
   | 'blackjack';
 
@@ -431,6 +439,7 @@ export interface TableSession {
   langirtOptions?: LangirtOptions;
   airHockeyOptions?: AirHockeyOptions;
   blokusOptions?: BlokusOptions;
+  abaloneOptions?: AbaloneOptions;
   state: unknown | null;
 }
 
@@ -651,6 +660,23 @@ export const CAFE_TABLES: CafeTableDef[] = [
       { index: 1, dx: 94, dy: 0, facing: Math.PI, label: 'Doğu' },
       { index: 2, dx: 0, dy: -74, facing: Math.PI / 2, label: 'Kuzey' },
       { index: 3, dx: -94, dy: 0, facing: 0, label: 'Batı' },
+    ],
+  },
+  // Abalone Corner: 2-Player Hexagonal Marble Pushing Table
+  {
+    id: 'table-abalone-1',
+    name: 'Abalone Masası',
+    subtitle: '2 Kişilik · Altıgen Bilye & Sumito Stratejisi',
+    gameType: 'abalone',
+    x: 495,
+    y: 370,
+    width: 140,
+    height: 124,
+    minPlayers: 2,
+    maxPlayers: 2,
+    seats: [
+      { index: 0, dx: 0, dy: 82, facing: -Math.PI / 2, label: 'Siyah Bilye' },
+      { index: 1, dx: 0, dy: -82, facing: Math.PI / 2, label: 'Beyaz Bilye' },
     ],
   },
   // Blokus Corner: 2-4 Player Polyomino Strategy Table
@@ -931,6 +957,7 @@ export const GAME_LABELS: Record<GameType, string> = {
   langirt: 'Langırt',
   airhockey: 'Hava Hokeyi',
   blokus: 'Blokus',
+  abalone: 'Abalone',
   roulette: 'Rulet',
   blackjack: 'Blackjack',
 };
@@ -1082,6 +1109,7 @@ export type ClientMessage =
       langirtOptions?: Partial<LangirtOptions>;
       airHockeyOptions?: Partial<AirHockeyOptions>;
       blokusOptions?: Partial<BlokusOptions>;
+      abaloneOptions?: Partial<AbaloneOptions>;
     }
   | {
       type: 'table:switch_seat';

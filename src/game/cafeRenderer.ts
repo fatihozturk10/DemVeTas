@@ -1839,6 +1839,74 @@ function drawTableMiniature(
         ctx.fillRect(cx, cy, cs, Math.max(1.5, cs * 0.28));
       }
     }
+  } else if (gameType === 'abalone') {
+    // Sculpted hexagonal dark-slate Abalone tray with black & ivory marbles
+    const hexR = Math.min(width, height) * 0.41;
+
+    const traceHex = (rad: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < 6; i++) {
+        const ang = (Math.PI / 3) * i;
+        const px = x + Math.cos(ang) * rad;
+        const py = y + Math.sin(ang) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    };
+
+    // Brass-edged mahogany outer hex rim
+    traceHex(hexR + 3.5);
+    ctx.fillStyle = '#2d190e';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(245, 185, 92, 0.55)';
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+
+    // Inner recessed slate well
+    traceHex(hexR - 1.5);
+    ctx.fillStyle = '#18202c';
+    ctx.fill();
+
+    // Subtle 3-axis hex guide lines
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+    ctx.lineWidth = 0.7;
+    for (let i = 0; i < 3; i++) {
+      const ang = (Math.PI / 3) * i;
+      ctx.beginPath();
+      ctx.moveTo(x - Math.cos(ang) * (hexR - 4), y - Math.sin(ang) * (hexR - 4));
+      ctx.lineTo(x + Math.cos(ang) * (hexR - 4), y + Math.sin(ang) * (hexR - 4));
+      ctx.stroke();
+    }
+
+    // Miniature black (bottom) & ivory (top) marble clusters
+    const sp = hexR * 0.21;
+    const s3 = Math.sqrt(3) / 2;
+    const drawMiniMarble = (q: number, r: number, isWhite: boolean) => {
+      const mx = x + sp * (q + r / 2);
+      const my = y + sp * (r * s3);
+      ctx.fillStyle = isWhite ? '#f5efe2' : '#0f172a';
+      ctx.beginPath();
+      ctx.arc(mx, my, 3.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = isWhite ? 'rgba(120, 100, 75, 0.55)' : 'rgba(148, 163, 184, 0.45)';
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+      ctx.fillStyle = isWhite ? '#ffffff' : 'rgba(255,255,255,0.35)';
+      ctx.beginPath();
+      ctx.arc(mx - 1, my - 1, 1.0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    // White top rows
+    for (let q = 0; q <= 3; q++) drawMiniMarble(q, -3, true);
+    for (let q = -1; q <= 3; q++) drawMiniMarble(q, -2, true);
+    for (let q = 0; q <= 2; q++) drawMiniMarble(q, -1, true);
+
+    // Black bottom rows
+    for (let q = -3; q <= 0; q++) drawMiniMarble(q, 3, false);
+    for (let q = -3; q <= 1; q++) drawMiniMarble(q, 2, false);
+    for (let q = -2; q <= 0; q++) drawMiniMarble(q, 1, false);
   }
 }
 
